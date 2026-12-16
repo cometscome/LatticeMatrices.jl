@@ -177,6 +177,14 @@ end
     end
 end
 
+# The public Wilson normal operator checks the entire local storage, including
+# ghost cells. Keep this local (no MPI collective) and preserve the NaN check.
+@inline _wilson_nan_at(i, a) = @inbounds isnan(a[i])
+function Base.any(::typeof(isnan), field::LatticeMatrix_standard{4,ComplexF64,AT,3,4,1}) where AT
+    isdefined(JACC, :reducer) || return any(isnan, field.A)
+    return JACC.parallel_reduce(length(field.A), _wilson_nan_at, field.A; op=|, init=false)
+end
+
 # Two complex components of a projected spinor, in interleaved order.
 @inline _wilson_spin_pair(x,y) = (VecElement(real(x)), VecElement(imag(x)),
                                   VecElement(real(y)), VecElement(imag(y)))

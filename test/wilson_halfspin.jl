@@ -124,6 +124,19 @@ function _wilson_halfspin_check_precision(::Type{T}) where T
 end
 
 function wilson_halfspin_tests()
+    @testset "Wilson NaN check includes padded cells and is rank-local" begin
+        n = test_comm_size()
+        field = LatticeMatrix(3, 4, 4, (2n,3,2,2), (n,1,1,1); nw=1)
+        a = ones(ComplexF64, size(field.A))
+        copyto!(field.A, a)
+        @test !any(isnan, field)
+        for j in (1, 513, LinearIndices(a)[1,1,2,2,2,2], length(a))
+            a[j] = test_comm_rank() == 0 ? complex(1.0, NaN) : 1
+            copyto!(field.A, a)
+            @test any(isnan, field) == (test_comm_rank() == 0)
+            a[j] = 1
+        end
+    end
     @testset "NC=3 half-spin Wilson kernels" begin
         _wilson_halfspin_check_precision(ComplexF64)
         _wilson_halfspin_check_precision(ComplexF32)

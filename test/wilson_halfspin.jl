@@ -129,8 +129,20 @@ function wilson_halfspin_tests()
         x = (2.0 + 3im, -4.0 + 5im, 1.0 - 6im)
         y = (-1.0 + 4im, 2.0 - 3im, 6.0 + 5im)
         h = map(LatticeMatrices._wilson_spin_pair, x, y)
-        result = LatticeMatrices._wilson_pair_dot(u..., h...)
-        @test result == (sum(u .* x), sum(u .* y))
+        pair = LatticeMatrices._wilson_pair_dot(u..., h...)
+        @test LatticeMatrices._wilson_unpack_pair(pair) == (sum(u .* x), sum(u .* y))
+
+        # A nonzero site offset and a nonsymmetric complex link check the
+        # two index orders and conjugation independently for both spins.
+        links = zeros(ComplexF64, 3, 3, 2)
+        links[:, :, 2] .= [u[1] u[2] u[3]; x[1] x[2] x[3]; y[1] y[2] y[3]]
+        for adj in (false, true)
+            rows = LatticeMatrices._wilson_pair_matvec3(links, 9, Val(adj), h...)
+            values = map(LatticeMatrices._wilson_unpack_pair, rows)
+            U = adj ? links[:, :, 2]' : links[:, :, 2]
+            @test map(first, values) == Tuple(U * collect(x))
+            @test map(last, values) == Tuple(U * collect(y))
+        end
     end
     @testset "Wilson NaN check includes padded cells and is rank-local" begin
         n = test_comm_size()

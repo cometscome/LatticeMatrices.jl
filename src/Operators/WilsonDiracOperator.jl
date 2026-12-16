@@ -190,38 +190,61 @@ end
     VecElement(real(x)), VecElement(imag(x)), VecElement(real(y)), VecElement(imag(y)),
 )
 
-@inline function _wilson_pair_fma(u, h, acc)
-    # Multiplication by i swaps the real and imaginary lanes and negates
-    # the new real parts. Both spins share the same complex coefficient.
-    ih = (-h[2].value, h[1].value, -h[4].value, h[3].value)
-    a = ntuple(i -> VecElement(fma(real(u), h[i].value, acc[i].value)), Val(4))
+@inline function _wilson_pair_muladd(u, h, acc)
+    # i*h is a signed shuffle. Allow contraction of the real part, and
+    # fuse the signed imaginary product with the intermediate result.
+    ih = (flipsign(h[2].value, -1.0), h[1].value,
+          flipsign(h[4].value, -1.0), h[3].value)
+    a = ntuple(i -> VecElement(muladd(real(u), h[i].value, acc[i].value)), Val(4))
     return ntuple(i -> VecElement(fma(imag(u), ih[i], a[i].value)), Val(4))
 end
 
-# Keep the vector return visible to the compiler. Inlining the unpacking
-# into this dot product can turn the four packed lanes into scalar FMAs.
-@noinline function _wilson_pair_accumulate(a, b, c, h1, h2, h3)
-    acc = _wilson_spin_pair(0.0im, 0.0im)
-    acc = _wilson_pair_fma(a, h1, acc)
-    acc = _wilson_pair_fma(b, h2, acc)
-    return _wilson_pair_fma(c, h3, acc)
-end
-
 @inline function _wilson_pair_dot(a, b, c, h1, h2, h3)
-    acc = _wilson_pair_accumulate(a, b, c, h1, h2, h3)
-    return complex(acc[1].value, acc[2].value), complex(acc[3].value, acc[4].value)
+    acc = _wilson_spin_pair(0.0im, 0.0im)
+    acc = _wilson_pair_muladd(a, h1, acc)
+    acc = _wilson_pair_muladd(b, h2, acc)
+    return _wilson_pair_muladd(c, h3, acc)
 end
 
-@inline function _wilson_half_rows(U11,U12,U13,U21,U22,U23,U31,U32,U33,
-                                   h11,h12,h21,h22,h31,h32)
-    if U11 isa ComplexF64 && h11 isa ComplexF64
-        h1 = _wilson_spin_pair(h11,h12)
-        h2 = _wilson_spin_pair(h21,h22)
-        h3 = _wilson_spin_pair(h31,h32)
-        return (_wilson_pair_dot(U11,U12,U13,h1,h2,h3)...,
-                _wilson_pair_dot(U21,U22,U23,h1,h2,h3)...,
-                _wilson_pair_dot(U31,U32,U33,h1,h2,h3)...)
+@inline _wilson_unpack_pair(h) = (complex(h[1].value, h[2].value),
+                                  complex(h[3].value, h[4].value))
+
+# The first two dimensions store a column-major 3×3 link. Read a row of
+# U for a forward hop or a conjugated column for a backward hop.
+@inline function _wilson_link_row3(U, offset, row, ::Val{ADJOINT}) where ADJOINT
+    @inbounds if ADJOINT
+        j = offset + 3 * (row - 1)
+        return conj(U[j + 1]), conj(U[j + 2]), conj(U[j + 3])
+    else
+        j = offset + row
+        return U[j], U[j + 3], U[j + 6]
     end
+end
+
+# Keep the three packed results together until reconstruction. This gives
+# the compiler a vector return and shares the projected spins across rows.
+@noinline function _wilson_pair_matvec3(U, offset, adj, h1, h2, h3)
+    return (
+        _wilson_pair_dot(_wilson_link_row3(U, offset, 1, adj)..., h1, h2, h3),
+        _wilson_pair_dot(_wilson_link_row3(U, offset, 2, adj)..., h1, h2, h3),
+        _wilson_pair_dot(_wilson_link_row3(U, offset, 3, adj)..., h1, h2, h3),
+    )
+end
+
+@inline function _wilson_half_matvec3(U, ψdata, link_indices, source_indices, pm, mu, adj)
+    h11, h12 = _wilson_half_project3(ψdata, 1, source_indices, pm, mu)
+    h21, h22 = _wilson_half_project3(ψdata, 2, source_indices, pm, mu)
+    h31, h32 = _wilson_half_project3(ψdata, 3, source_indices, pm, mu)
+    offset = @inbounds LinearIndices(U)[1, 1, link_indices...] - 1
+    if eltype(U) === ComplexF64 && h11 isa ComplexF64
+        a, b, c = _wilson_pair_matvec3(U, offset, adj,
+            _wilson_spin_pair(h11, h12), _wilson_spin_pair(h21, h22),
+            _wilson_spin_pair(h31, h32))
+        return (_wilson_unpack_pair(a)..., _wilson_unpack_pair(b)..., _wilson_unpack_pair(c)...)
+    end
+    U11, U12, U13 = _wilson_link_row3(U, offset, 1, adj)
+    U21, U22, U23 = _wilson_link_row3(U, offset, 2, adj)
+    U31, U32, U33 = _wilson_link_row3(U, offset, 3, adj)
     return (
         muladdmulti(U11, h11, U12, h21, U13, h31),
         muladdmulti(U11, h12, U12, h22, U13, h32),
@@ -232,46 +255,12 @@ end
     )
 end
 
-@inline function _wilson_half_matvec_forward3(
-    U, ψdata, indices, indices_p, pm, mu,
-)
-    h11, h12 = _wilson_half_project3(ψdata, 1, indices_p, pm, mu)
-    h21, h22 = _wilson_half_project3(ψdata, 2, indices_p, pm, mu)
-    h31, h32 = _wilson_half_project3(ψdata, 3, indices_p, pm, mu)
-    @inbounds begin
-        U11 = U[1, 1, indices...]
-        U12 = U[1, 2, indices...]
-        U13 = U[1, 3, indices...]
-        U21 = U[2, 1, indices...]
-        U22 = U[2, 2, indices...]
-        U23 = U[2, 3, indices...]
-        U31 = U[3, 1, indices...]
-        U32 = U[3, 2, indices...]
-        U33 = U[3, 3, indices...]
-    end
-    return _wilson_half_rows(U11,U12,U13,U21,U22,U23,U31,U32,U33,
-                             h11,h12,h21,h22,h31,h32)
+@inline function _wilson_half_matvec_forward3(U, ψdata, indices, indices_p, pm, mu)
+    return _wilson_half_matvec3(U, ψdata, indices, indices_p, pm, mu, Val(false))
 end
 
-@inline function _wilson_half_matvec_backward3(
-    U, ψdata, indices_m, pm, mu,
-)
-    h11, h12 = _wilson_half_project3(ψdata, 1, indices_m, pm, mu)
-    h21, h22 = _wilson_half_project3(ψdata, 2, indices_m, pm, mu)
-    h31, h32 = _wilson_half_project3(ψdata, 3, indices_m, pm, mu)
-    @inbounds begin
-        U11 = conj(U[1, 1, indices_m...])
-        U12 = conj(U[2, 1, indices_m...])
-        U13 = conj(U[3, 1, indices_m...])
-        U21 = conj(U[1, 2, indices_m...])
-        U22 = conj(U[2, 2, indices_m...])
-        U23 = conj(U[3, 2, indices_m...])
-        U31 = conj(U[1, 3, indices_m...])
-        U32 = conj(U[2, 3, indices_m...])
-        U33 = conj(U[3, 3, indices_m...])
-    end
-    return _wilson_half_rows(U11,U12,U13,U21,U22,U23,U31,U32,U33,
-                             h11,h12,h21,h22,h31,h32)
+@inline function _wilson_half_matvec_backward3(U, ψdata, indices_m, pm, mu)
+    return _wilson_half_matvec3(U, ψdata, indices_m, indices_m, pm, mu, Val(true))
 end
 
 @inline function _wilson_reconstruct_add3(

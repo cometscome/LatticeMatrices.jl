@@ -124,6 +124,14 @@ function _wilson_halfspin_check_precision(::Type{T}) where T
 end
 
 function wilson_halfspin_tests()
+    @testset "Wilson projected spin pair" begin
+        u = (1.0 - 2im, -3.0 + 4im, 5.0 + 6im)
+        x = (2.0 + 3im, -4.0 + 5im, 1.0 - 6im)
+        y = (-1.0 + 4im, 2.0 - 3im, 6.0 + 5im)
+        h = map(LatticeMatrices._wilson_spin_pair, x, y)
+        result = LatticeMatrices._wilson_pair_dot(u..., h...)
+        @test result == (sum(u .* x), sum(u .* y))
+    end
     @testset "Wilson NaN check includes padded cells and is rank-local" begin
         n = test_comm_size()
         field = LatticeMatrix(3, 4, 4, (2n,3,2,2), (n,1,1,1); nw=1)

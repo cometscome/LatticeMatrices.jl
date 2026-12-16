@@ -185,34 +185,31 @@ function Base.any(::typeof(isnan), field::LatticeMatrix_standard{4,ComplexF64,AT
     return JACC.parallel_reduce(length(field.A), _wilson_nan_at, field.A; op=|, init=false)
 end
 
-# Two complex components of a projected spinor, in interleaved order.
-@inline _wilson_spin_pair(x,y) = (VecElement(real(x)), VecElement(imag(x)),
-                                  VecElement(real(y)), VecElement(imag(y)))
-const _SpinPair = NTuple{4, VecElement{Float64}}
+# Pack two projected spins as (Re h₁, Im h₁, Re h₂, Im h₂).
+@inline _wilson_spin_pair(x, y) = (
+    VecElement(real(x)), VecElement(imag(x)), VecElement(real(y)), VecElement(imag(y)),
+)
+
 @inline function _wilson_pair_fma(u, h, acc)
-    # Compute acc + u*h for two spins. This IR has no target-specific
-    # intrinsics. The same JACC kernel can lower to packed or scalar FMAs.
-    # Only contraction is allowed, without reassociation or finite assumptions.
-    return Base.llvmcall("""
-        %r = insertelement <4 x double> undef, double %0, i32 0
-        %i = insertelement <4 x double> undef, double %1, i32 0
-        %re = shufflevector <4 x double> %r, <4 x double> undef, <4 x i32> zeroinitializer
-        %im = shufflevector <4 x double> %i, <4 x double> undef, <4 x i32> zeroinitializer
-        %swap = shufflevector <4 x double> %2, <4 x double> undef, <4 x i32> <i32 1,i32 0,i32 3,i32 2>
-        %ih = fmul <4 x double> %swap, <double -1.0,double 1.0,double -1.0,double 1.0>
-        %a = fmul contract <4 x double> %re, %2
-        %b = fadd contract <4 x double> %a, %3
-        %c = fmul contract <4 x double> %im, %ih
-        %d = fadd contract <4 x double> %b, %c
-        ret <4 x double> %d
-        """, _SpinPair, Tuple{Float64,Float64,_SpinPair,_SpinPair}, real(u), imag(u), h, acc)
+    # Multiplication by i swaps the real and imaginary lanes and negates
+    # the new real parts. Both spins share the same complex coefficient.
+    ih = (-h[2].value, h[1].value, -h[4].value, h[3].value)
+    a = ntuple(i -> VecElement(fma(real(u), h[i].value, acc[i].value)), Val(4))
+    return ntuple(i -> VecElement(fma(imag(u), ih[i], a[i].value)), Val(4))
 end
-@inline function _wilson_pair_dot(a,b,c,h1,h2,h3)
-    acc = _wilson_spin_pair(0.0im,0.0im)
-    acc = _wilson_pair_fma(a,h1,acc)
-    acc = _wilson_pair_fma(b,h2,acc)
-    acc = _wilson_pair_fma(c,h3,acc)
-    return complex(acc[1].value,acc[2].value), complex(acc[3].value,acc[4].value)
+
+# Keep the vector return visible to the compiler. Inlining the unpacking
+# into this dot product can turn the four packed lanes into scalar FMAs.
+@noinline function _wilson_pair_accumulate(a, b, c, h1, h2, h3)
+    acc = _wilson_spin_pair(0.0im, 0.0im)
+    acc = _wilson_pair_fma(a, h1, acc)
+    acc = _wilson_pair_fma(b, h2, acc)
+    return _wilson_pair_fma(c, h3, acc)
+end
+
+@inline function _wilson_pair_dot(a, b, c, h1, h2, h3)
+    acc = _wilson_pair_accumulate(a, b, c, h1, h2, h3)
+    return complex(acc[1].value, acc[2].value), complex(acc[3].value, acc[4].value)
 end
 
 @inline function _wilson_half_rows(U11,U12,U13,U21,U22,U23,U31,U32,U33,

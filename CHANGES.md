@@ -7,7 +7,8 @@ preserve the public v1 API.
 ## 1.3.0 (unreleased)
 
 - Wilson SU(3) stencils process both projected spin components together in
-  the same double-precision JACC kernel across CPU and GPU backends.
+  the same double-precision JACC kernel across CPU and GPU backends using
+  Julia's `VecElement` and `fma`.
 - Parallelize the local double-precision Wilson NaN check with JACC, including
   padded cells and preserving the existing rank-local result.
 - Reduce Wilson halo traffic and copying with boundary-only updates, contiguous

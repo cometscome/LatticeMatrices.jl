@@ -4,6 +4,15 @@ This file records the user-visible changes in the stable v1 release line.
 LatticeMatrices follows semantic versioning; releases in the stable v1 series
 preserve the public v1 API.
 
+## 1.3.0 (unreleased)
+
+- Wilson SU(3) stencils process both projected spin components together in
+  the same double-precision JACC kernel across CPU and GPU backends.
+- Reduce Wilson halo traffic and copying with boundary-only updates, contiguous
+  time faces, and direct z-plane transfers on short local time domains.
+- Support projected time-face communication for Wilson normal-operator scratch
+  fields while preserving full halos for public field operations.
+
 ## Previous release highlights
 
 - **1.2.10:** Zero boundary phases suppress crossings in both directions while

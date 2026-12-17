@@ -2,7 +2,9 @@
 
 Both versions use the default spinor and gauge field constructors, without
 a `layout` keyword. The comparison measures the effect of upgrading for
-existing callers. See [layout choices](../LAYOUTS.md#wilson-benchmarks)
+existing callers. For a full solve with convergence and residual checks,
+see [Wilson conjugate gradient](wilson_cg_versions.md).
+See [layout choices](../LAYOUTS.md#wilson-benchmarks)
 for separate experiments with alternative storage.
 
 ![CPU and GPU times for the two package versions, grouped by halo update](wilson_versions.svg)

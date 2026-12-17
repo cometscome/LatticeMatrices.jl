@@ -43,6 +43,24 @@ The version comparison used separate runs from the nine-layout study
 below. See [12⁴ and 24⁴ timings and reproduction steps](benchmark/wilson_versions.md)
 and the [per-run medians and percentiles](benchmark/wilson_versions.csv).
 
+### Wilson CG solver
+
+The full solver uses `cg!` on D†D with native spinors and gauge links,
+κ = 0.12 and a relative tolerance of 1e-10. Both versions converged in
+46 iterations in every trial. On 24⁴ the median solve time fell by
+23.1% with one CPU thread, 33.6% with eight threads and 5.7% on CUDA.
+On 12⁴ the pooled GPU median rose by 7.9%, with substantial variation
+between runs of the development version.
+
+![Wilson CG time to convergence for 1.2.11 and 1.3.0 dev](benchmark/wilson_cg_versions.svg)
+
+[Solver timings, recomputed residuals and reproduction steps](benchmark/wilson_cg_versions.md)
+include the medians for individual runs. A [separate GPU affinity test](benchmark/wilson_cg_versions.md#changing-cpu-affinity-within-one-cuda-process)
+found a large slowdown on 12⁴ when the whole 1.3.0 dev CUDA process
+was restricted to a single CPU core. The main GPU runs had no such
+restriction. The single-application and CG
+benchmarks use different gauge fields and κ values.
+
 ## Wilson benchmarks
 
 These charts show median milliseconds per full `mul!(y, D, x)` call.

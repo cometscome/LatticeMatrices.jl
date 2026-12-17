@@ -25,6 +25,11 @@ preserve the public v1 API.
 
 ### Wilson operators and MPI
 
+- Fix a [CUDA Wilson CG slowdown](benchmark/wilson_cg_pinning.md) when the
+  host process is pinned to one Linux CPU. Queue vector updates on the
+  operator stream and reuse reduction storage within each solve. On one
+  CPU the calling thread waits for scalar results directly.
+
 - Add `wilson_hop!` for the positive hopping term between opposite parity
   views. The single-rank kernel can wrap boundary reads directly. The
   MPI path exchanges one parity of the inner spinor faces where compact

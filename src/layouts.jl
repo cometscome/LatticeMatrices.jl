@@ -27,6 +27,7 @@ struct EvenOddLayout{P,L<:_InnerLayout} <: AbstractLatticeLayout end
 EvenOddLayout(inner::_InnerLayout=StandardLayout(); parity_ndims=nothing) =
     EvenOddLayout{parity_ndims,typeof(inner)}()
 EvenOddLayout{P}() where P = EvenOddLayout(; parity_ndims=P)
+const _PackedLayout = Union{EvenOddLayout,SiteFirstLayout,BlockedLayout,SplitComplexLayout}
 @inline _inner_layout(::EvenOddLayout{P,L}) where {P,L} = L()
 @inline _inner_layout(l) = l
 
@@ -188,7 +189,7 @@ Base.Array(a::_LayoutArray) = copyto!(Array{eltype(a)}(undef, size(a)), _rewrap(
 # a site. Custom layouts can permute individual elements, so retain their
 # logical getindex/setindex! path.
 const _StridedPacked4D = _LayoutArray{T,6,PN,W,L} where
-    {T,PN,W,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout,SplitComplexLayout}}
+    {T,PN,W,L<:_PackedLayout}
 
 struct _SiteAddress
     offset::Int
@@ -505,10 +506,15 @@ end
 function LinearAlgebra.axpby!(
     a::Number, x::LatticeMatrix_general{D,T,A,M,N,W,I,L},
     b::Number, y::LatticeMatrix_general{D,T,B,M,N,W,I,L},
-) where {D,T,A,B,M,N,W,I,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout,SplitComplexLayout}}
+) where {D,T,A,B,M,N,W,I,L<:_PackedLayout}
+    _packed_update!(a, x, b, y)
+end
+
+@inline function _packed_update!(a, x, b,
+        y::LatticeMatrix_general{D,T,A,M,N}, spec...) where {D,T,A,M,N}
     x.coords == y.coords && x.dims == y.dims ||
         throw(DimensionMismatch("incompatible process grids"))
-    _parallel_for_mutating!(y, M*N*prod(y.PN), _packed_axpby!,
+    _parallel_for_mutating!(y, spec..., M*N*prod(y.PN), _packed_axpby!,
         a, x.A.data, b, y.A.data, 0)
 end
 

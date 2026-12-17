@@ -94,6 +94,35 @@ function cg_tests()
         @test_throws ArgumentError mul!(output, aliased_operator, b)
     end
 
+    @testset "Wilson normal equations with reused work fields" begin
+        dims, grid = (4*nprocs, 4, 2, 2), (nprocs, 1, 1, 1)
+        link = zeros(ComplexF64, 3, 3, dims...)
+        for c in 1:3
+            link[c,c,:,:,:,:] .= 1
+        end
+        U = [LatticeMatrix(link, 4, grid; nw=1) for _ in 1:4]
+        D = WilsonDiracOperator4D(U, 0.11)
+        source = reshape(cis.(1:12*prod(dims)), 3, 4, dims...)
+        for layout in (nothing, EvenOddLayout(SplitComplexLayout{32}()))
+            rhs = LatticeMatrix(source, 4, grid; nw=1, phases=(1,1,1,-1), layout)
+            x, r, p, Ap = ntuple(_ -> similar(rhs), 4)
+            normal = DdagDOp(D, similar(rhs))
+            clear_matrix!(x)
+            ensure_halo!(x)
+            first_step = cg!(x, normal, rhs, r, p, Ap; maxiter=1)
+            @test first_step.reason == :maximum_iterations
+            @test halo_is_dirty(x)
+
+            result = cg!(x, normal, rhs, r, p, Ap; rtol=1e-10, maxiter=100)
+            @test result.converged
+            @test result.iterations > 1
+            mul!(p, D, x)
+            mul!(Ap, adjoint(D), p)
+            axpby!(-1, rhs, 1, Ap)
+            @test sqrt(real(dot(Ap, Ap)) / real(dot(rhs, rhs))) <= 1e-10
+        end
+    end
+
     @testset "pool-based CG compatibility" begin
         x = similar(b)
         clear_matrix!(x)

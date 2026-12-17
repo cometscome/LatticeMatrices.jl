@@ -46,6 +46,12 @@ function _validate_cg_arguments(x, A, b, r, p, Ap, rtol, atol, maxiter)
     return nothing
 end
 
+# Backends may schedule the vector operations together with the operator.
+# The default path uses the original public methods, including for callbacks.
+@inline _cg_ops(A, x, b, r, p, Ap) = nothing
+@inline _cg_dot(::Nothing, x, y) = dot(x, y)
+@inline _cg_axpby!(::Nothing, a, x, b, y) = axpby!(a, x, b, y)
+
 """
     cg!(x, A, b, r, p, Ap; rtol=1e-10, atol=0, maxiter=5000)
 
@@ -67,15 +73,17 @@ thrown as an exception.
 
 The stopping condition is
 `norm(r) <= max(atol, rtol * norm(b))`.  Operator implementations are
-responsible for synchronizing any input halo needed by `mul!`; CG itself only
-uses the lattice's public linear-algebra operations.
+responsible for synchronizing any input halo needed by `mul!`. The CUDA
+Wilson path queues vector updates on the same stream and waits for
+each scalar inner product.
 """
 function cg!(x, A, b, r, p, Ap;
     rtol=1e-10, atol=0, maxiter::Integer=5000)
 
     _validate_cg_arguments(x, A, b, r, p, Ap, rtol, atol, maxiter)
 
-    bnorm_squared = real(dot(b, b))
+    ops = _cg_ops(A, x, b, r, p, Ap)
+    bnorm_squared = real(_cg_dot(ops, b, b))
     if !isfinite(bnorm_squared) || bnorm_squared < zero(bnorm_squared)
         nan_norm = oftype(float(bnorm_squared), NaN)
         return _cg_result(false, 0, nan_norm, nan_norm,
@@ -88,11 +96,11 @@ function cg!(x, A, b, r, p, Ap;
     # Ap is also the initial A*x buffer, so standard CG needs only three
     # explicitly supplied work fields rather than four.
     mul!(Ap, A, x)
-    axpby!(1, b, 0, r)
-    axpby!(-1, Ap, 1, r)
-    axpby!(1, r, 0, p)
+    _cg_axpby!(ops, 1, b, 0, r)
+    _cg_axpby!(ops, -1, Ap, 1, r)
+    _cg_axpby!(ops, 1, r, 0, p)
 
-    rr = real(dot(r, r))
+    rr = real(_cg_dot(ops, r, r))
     if !isfinite(rr) || rr < zero(rr)
         nan_norm = oftype(bnorm, NaN)
         return _cg_result(false, 0, nan_norm, bnorm,
@@ -104,7 +112,7 @@ function cg!(x, A, b, r, p, Ap;
 
     for iteration in 1:maxiter
         mul!(Ap, A, p)
-        pAp = real(dot(p, Ap))
+        pAp = real(_cg_dot(ops, p, Ap))
         if !isfinite(pAp)
             return _cg_result(false, iteration - 1, residual_norm, bnorm,
                 :numerical_breakdown)
@@ -114,10 +122,10 @@ function cg!(x, A, b, r, p, Ap;
         end
 
         alpha = rr / pAp
-        axpby!(alpha, p, 1, x)
-        axpby!(-alpha, Ap, 1, r)
+        _cg_axpby!(ops, alpha, p, 1, x)
+        _cg_axpby!(ops, -alpha, Ap, 1, r)
 
-        rr_new = real(dot(r, r))
+        rr_new = real(_cg_dot(ops, r, r))
         if !isfinite(rr_new) || rr_new < zero(rr_new)
             return _cg_result(false, iteration, oftype(bnorm, NaN), bnorm,
                 :numerical_breakdown)
@@ -127,8 +135,10 @@ function cg!(x, A, b, r, p, Ap;
             return _cg_result(true, iteration, residual_norm, bnorm,
                 :converged)
 
+        # Do not leave an asynchronous update to p in flight on early exit.
+        ops !== nothing && iteration == maxiter && break
         beta = rr_new / rr
-        axpby!(1, r, beta, p)
+        _cg_axpby!(ops, 1, r, beta, p)
         rr = rr_new
     end
 

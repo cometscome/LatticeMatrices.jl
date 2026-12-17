@@ -49,20 +49,22 @@ The full solver uses `cg!` on D†D with native spinors and gauge links,
 κ = 0.12 and a relative tolerance of 1e-10. All timed solves converged
 in 46 iterations.
 
-The [CUDA wait fix](benchmark/wilson_cg_pinning.md) reduced the median
-solve time on 24⁴ from 1,340.23 to 84.42 ms with the GPU process pinned
-to one Linux CPU. With unrestricted CPU affinity the median fell from
-105.24 to 99.85 ms. These measurements compare two builds of 1.3.0 dev.
+The [comparison against 1.2.11](benchmark/wilson_cg_retest.md) uses the
+1.3.0 dev build with the [CUDA wait fix](benchmark/wilson_cg_pinning.md).
+On 24⁴, speedups were 1.29× with one CPU thread, 1.52× with eight threads
+and 1.10× on CUDA with unrestricted host affinity. With the GPU process
+pinned to one CPU, the median fell from 1,639.16 to 85.54 ms. The large
+difference in that case reflects the high cost of host waits in 1.2.11.
+On 12⁴ with unrestricted GPU host affinity, the main comparison and the
+[longer run](benchmark/wilson_cg_retest.md#longer-run-on-12⁴-with-unrestricted-gpu-host-affinity)
+gave small differences in opposite directions.
 
-![CUDA Wilson CG before and after the wait fix](benchmark/wilson_cg_pinning.svg)
+![Wilson CG times for 1.2.11 and 1.3.0 dev with the CUDA wait fix](benchmark/wilson_cg_retest.svg)
 
-The [original version comparison](benchmark/wilson_cg_versions.md)
-predates the fix. On 24⁴, moving from 1.2.11 to that build of 1.3.0
-reduced solve time by 23.1% with one CPU thread, 33.6% with eight
-threads and 5.7% on CUDA. The single-application and CG benchmarks
-use different gauge fields and κ values.
-
-![Wilson CG time to convergence for 1.2.11 and the earlier 1.3.0 dev build](benchmark/wilson_cg_versions.svg)
+See the [before and after measurements](benchmark/wilson_cg_pinning.md)
+for the effect of the fix within 1.3.0 and the [original comparison](benchmark/wilson_cg_versions.md)
+for the earlier build. The single-application and CG benchmarks use
+different gauge fields and κ values.
 
 ## Wilson benchmarks
 

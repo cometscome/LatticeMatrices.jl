@@ -1,8 +1,9 @@
 # Wilson conjugate gradient in 1.2.11 and 1.3.0 dev
 
 These measurements predate the CUDA wait fix. See the
-[follow-up Wilson CG comparison](wilson_cg_pinning.md) for the corrected
-solver with one, two or all host CPUs available.
+[updated comparison against 1.2.11](wilson_cg_retest.md) for the current
+results and the [CPU affinity investigation](wilson_cg_pinning.md)
+for the effect of the fix within 1.3.0 dev.
 
 The [benchmark](wilson_cg_versions.jl) calls `LatticeMatrices.cg!` on
 `DdagDOp(WilsonDiracOperator4D(U, κ), temp)`. It solves **D†D x = b**

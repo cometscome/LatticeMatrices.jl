@@ -114,6 +114,14 @@ end
         links = [LatticeMatrix(d .* data(3),4,grid; layout=link_layout) for d in 1:4]
         D = WilsonDiracOperator4D(links,0.08)
         H = WilsonDiracOperator4D_Donly(links)
+        if layout isa SplitComplexLayout
+            # All five fields have split cores and interleaved ghosts.
+            for a in (f, links...)
+                first_ghost = a.NC1 * a.NC2 * prod(a.PN) + 1
+                fill!(view(vec(layout_storage(a)), first_ghost:length(a.A)), ComplexF64(NaN))
+                mark_halo_dirty!(a)
+            end
+        end
         g = similar(f)
         return map((D,D',H,H')) do op
             mul!(g,op,f)
@@ -125,6 +133,10 @@ end
     for layout in (StandardLayout(),EvenOddLayout(),SiteFirstLayout(),BlockedLayout{8}())
         @test all(isapprox.(apply(layout),ref))
     end
+    # Different plane distances for links and spinors, including a block
+    # that is not a power of two and the degenerate interleaved case.
+    @test all(isapprox.(apply(SplitComplexLayout{6}(),SplitComplexLayout{8}()),ref))
+    @test all(isapprox.(apply(SplitComplexLayout{1}()),ref))
     @test all(isapprox.(apply(nothing,EvenOddLayout()),ref))
     @test all(isapprox.(apply(SiteFirstLayout(),nothing),ref))
 end

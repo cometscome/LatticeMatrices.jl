@@ -32,10 +32,13 @@ preserve the public v1 API.
 - Reuse physical site addresses across spin and color components in
   packed Wilson kernels and local halo updates. Gauge links and spinors
   can use different layouts.
-- Wilson SU(3) stencils process both projected spin components together in
-  the same double-precision JACC kernel across CPU and GPU backends using
-  Julia's `VecElement`, `muladd` and `fma`. Each link uses one packed
-  matrix-vector product for all three color rows.
+- Process both projected spins together in double-precision Wilson SU(3)
+  stencils. The native kernel uses `VecElement`, `muladd` and `fma`.
+- Specialize the Wilson projection, link product and output for standalone
+  `SplitComplexLayout` spinors. Resolve scalar addresses once per site
+  and keep the existing interleaved halo format. The CPU uses fixed
+  component strides and the GPU accumulates real and imaginary parts
+  separately. Both native and split links are supported.
 - Parallelize the local double-precision Wilson NaN check with JACC, including
   padded cells and preserving the existing rank-local result.
 - Reduce Wilson halo traffic and copying with boundary-only updates, contiguous

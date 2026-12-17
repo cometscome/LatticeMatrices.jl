@@ -1,6 +1,7 @@
 # Run with a JACC Threads or CUDA project containing this checkout.
 # Example: julia -t1 --project=../cpu benchmark/wilson_layouts.jl --with-halo > samples.csv
 # Add --spinor-only to keep all gauge links in the original layout.
+# --native-only runs the same workload on releases without the layout API.
 import JACC
 JACC.@init_backend
 using LatticeMatrices, LinearAlgebra, Random
@@ -17,7 +18,10 @@ end
 const ALL_LAYOUTS = "--all-layouts" in ARGS
 const EO_SPLIT = "--eo-split" in ARGS
 const SPLIT_COMPLEX = "--split-complex" in ARGS
-const POLICIES = if ALL_LAYOUTS
+const NATIVE_ONLY = "--native-only" in ARGS
+const POLICIES = if NATIVE_ONLY
+    (("default", nothing),)
+elseif ALL_LAYOUTS
     (("default", nothing), ("standard", StandardLayout()),
      ("site_first", SiteFirstLayout()), ("blocked_32", BlockedLayout{32}()),
      ("split_32", SplitComplexLayout{32}()), ("even_odd", EvenOddLayout()),
@@ -56,8 +60,9 @@ end
 
 function fields(n, layout, reference)
     dims = ntuple(_ -> n, 4)
+    options = layout === nothing ? (;) : (; layout)
     make(k, phases) = LatticeMatrix(3, k, 4, dims, (1,1,1,1);
-        layout, phases, nw=1, elementtype=ComplexF64)
+        options..., phases, nw=1, elementtype=ComplexF64)
     x = make(4, (1,1,1,-1))
     y = similar(x)
     links = if SPINOR_ONLY && reference !== nothing
@@ -136,6 +141,17 @@ function benchmark(n)
     cases = Any[reference]
     sample(Val(:wilson), reference, events)
     expected = gather_matrix(reference.y)
+    # Compare every site against another release outside the timed interval.
+    # A different file is used for each size and JACC backend.
+    file = "wilson-$(JACC.backend)-$n.bin"
+    if haskey(ENV, "WILSON_READ_REFERENCE")
+        open(joinpath(ENV["WILSON_READ_REFERENCE"], file)) do io
+            read!(io, expected)
+            @assert eof(io)
+        end
+    elseif haskey(ENV, "WILSON_WRITE_REFERENCE")
+        write(joinpath(ENV["WILSON_WRITE_REFERENCE"], file), expected)
+    end
     @assert !iszero(expected)
     errors = Vector{Float64}[]
     for (k, (name, layout)) in enumerate(POLICIES)
@@ -176,7 +192,7 @@ end
 function print_header()
     println(stderr, "Julia ", VERSION, " JACC ", pkgversion(JACC), " ",
         GPU ? CUDA.name(CUDA.device()) : Sys.CPU_NAME, " threads=", Threads.nthreads(),
-        " package=", pathof(LatticeMatrices))
+        " LatticeMatrices=", pkgversion(LatticeMatrices), " package=", pathof(LatticeMatrices))
     println("backend,L,operation,layout,links,trial,ms,max_abs_error")
 end
 

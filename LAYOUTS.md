@@ -4,7 +4,8 @@ The `layout` keyword controls the order of values in memory. Logical
 coordinates, matrix indices and the Wilson operator API stay the same.
 Spinors and gauge links can use different layouts.
 
-[Available layouts](#available-layouts) · [Wilson benchmarks](#wilson-benchmarks) ·
+[Available layouts](#available-layouts) · [Version comparison](#version-comparison) ·
+[Wilson benchmarks](#wilson-benchmarks) ·
 [Examples](#examples) · [Parity views](#parity-views-and-wilson-hopping) ·
 [Custom permutations](#custom-permutations) · [README](README.md)
 
@@ -28,6 +29,19 @@ For a local volume `V = prod(x.PN)`, the positive block width `B` must
 divide `V` in lexicographic order or `V ÷ 2` in even-odd order. Blocks
 never straddle the two halves. A [custom layout](#custom-permutations)
 can define a different permutation of the core.
+
+## Version comparison
+
+Keeping the original field constructors, Wilson D on 24⁴ took **32.8%
+less time on the CPU** and **22.7% less time on the GPU** in 1.3.0 dev
+than in 1.2.11 when refreshing only the spinor halo. Both spinors and
+gauge links used native storage in both versions.
+
+![Native Wilson D times in 1.2.11 and 1.3.0 dev with zero, one or five halo updates](benchmark/wilson_versions.svg)
+
+The version comparison used separate runs from the nine-layout study
+below. See [12⁴ and 24⁴ timings and reproduction steps](benchmark/wilson_versions.md)
+and the [per-run medians and percentiles](benchmark/wilson_versions.csv).
 
 ## Wilson benchmarks
 

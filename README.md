@@ -1636,3 +1636,5 @@ each 32-site block. Gauge links can keep their original layout.
 
 See the [layout guide](LAYOUTS.md) for all supported layouts, conversions,
 parity views and [CPU and GPU Wilson bar charts](LAYOUTS.md#wilson-benchmarks).
+The [comparison with 1.2.11](LAYOUTS.md#version-comparison) uses native
+storage in both versions.

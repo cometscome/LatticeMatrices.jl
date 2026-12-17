@@ -1,4 +1,5 @@
 # Run with a CUDA project containing this checkout. See split_complex.md.
+# Add --eo-split to measure even-odd split spinors with both link choices.
 # julia --project=PATH_TO_ENV benchmark/wilson_split_repeat.jl --with-halo > repeat.csv
 include("wilson_layouts.jl")
 
@@ -9,7 +10,8 @@ function compare_split(n, trials)
     ref = fields(n, nothing, nothing)
     sample(Val(:wilson), ref, events)
     expected = gather_matrix(ref.y)
-    split = fields(n, SplitComplexLayout{32}(), ref)
+    layout = SplitComplexLayout{32}()
+    split = fields(n, EO_SPLIT ? EvenOddLayout(layout) : layout, ref)
     cases = Any[ref, split, merge(split, (D=ref.D,))]
     for f in cases
         validate(f, expected, ref, events)

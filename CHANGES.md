@@ -6,7 +6,7 @@ preserve the public v1 API.
 
 ## 1.3.0 (unreleased)
 
-### [Physical layouts](README.md#physical-layouts)
+### [Physical layouts](LAYOUTS.md)
 
 - Select `StandardLayout()`, `SiteFirstLayout()`, `BlockedLayout{B}()`,
   `SplitComplexLayout{B}()` or a custom permutation with the `layout`
@@ -34,11 +34,12 @@ preserve the public v1 API.
   can use different layouts.
 - Process both projected spins together in double-precision Wilson SU(3)
   stencils. The native kernel uses `VecElement`, `muladd` and `fma`.
-- Specialize the Wilson projection, link product and output for standalone
-  `SplitComplexLayout` spinors. Resolve scalar addresses once per site
-  and keep the existing interleaved halo format. The CPU uses fixed
-  component strides and the GPU accumulates real and imaginary parts
-  separately. Both native and split links are supported.
+- Specialize the Wilson projection, link product and output for
+  `SplitComplexLayout` spinors in both lexicographic and even-odd order.
+  Resolve scalar addresses once per site and keep the existing
+  interleaved halo format. The CPU uses fixed component strides and
+  the GPU accumulates real and imaginary parts separately.
+  Both native and split links are supported.
 - Parallelize the local double-precision Wilson NaN check with JACC, including
   padded cells and preserving the existing rank-local result.
 - Reduce Wilson halo traffic and copying with boundary-only updates, contiguous

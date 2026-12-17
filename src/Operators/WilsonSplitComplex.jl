@@ -1,7 +1,11 @@
 # Split-complex SU(3) Wilson stencil. Specialize the two inner kernels so
 # D, D† and Donly share the existing projection, reconstruction and halo logic.
+# A checkerboard contains a whole number of split blocks, so the second
+# parity starts on a block boundary. _wilson_address supplies the global
+# parity offset and the same scalar mapping works for either site order.
+const _SplitWilsonLayout = Union{SplitComplexLayout,EvenOddLayout{P,<:SplitComplexLayout} where P}
 const _SplitWilson4D = _LayoutArray{ComplexF64,6,PN,W,L,C,A} where
-    {PN,W,L<:SplitComplexLayout,C,A<:_SplitBuffer}
+    {PN,W,L<:_SplitWilsonLayout,C,A<:_SplitBuffer}
 
 # A scalar address points at the real part. In a core block the imaginary
 # part is B scalars away, in an interleaved ghost it is one scalar away.

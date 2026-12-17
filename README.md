@@ -1,6 +1,6 @@
 # LatticeMatrices.jl
 
-Version 1.3.0 (unreleased) adds [configurable layouts](#physical-layouts), even-odd Wilson hopping and [overlapped MPI communication](CHANGES.md#130-unreleased).
+Version 1.3.0 (unreleased) adds [configurable layouts](LAYOUTS.md), even-odd Wilson hopping and [overlapped MPI communication](CHANGES.md#130-unreleased).
 
 [![Build Status](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
@@ -1629,144 +1629,10 @@ If you use LatticeMatrices.jl in research, please cite the following papers:
 
 ## Physical layouts
 
-Omitting `layout` keeps the original `LatticeMatrix_standard` type. Supplying
-a layout constructs a distinct `LatticeMatrix_general`. The following example
-uses one rank.
+Choose a storage order with the `layout` keyword. Omitting it preserves
+the native field type. For example, `layout=EvenOddLayout(SplitComplexLayout{32}())`
+groups sites by parity and separates real and imaginary parts within
+each 32-site block. Gauge links can keep their original layout.
 
-```julia
-import JACC
-JACC.@init_backend
-using LatticeMatrices, LinearAlgebra
-dims, grid = (8,8,8,8), (1,1,1,1)
-x = LatticeMatrix(3,4,4,dims,grid)
-y = LatticeMatrix(3,4,4,dims,grid; layout=StandardLayout())
-z = LatticeMatrix(3,4,4,dims,grid; layout=EvenOddLayout())
-reorder!(z, x)
-axpby!(1.0, evenodd_view(z,true), 0.5, evenodd_view(z,true))
-reorder!(y, z)
-ensure_halo!(y)
-```
-
-`similar` and materialized shifts preserve the layout. `reorder!` copies the
-core between fields with matching local geometry, matrix shape and halo width.
-It leaves the destination's boundary phases in effect and invalidates its
-halo. `lattice_layout(x)` returns the policy. The standard policy hands the
-same padded backend arrays and indexers to the existing kernels.
-
-### Lexicographic and even-odd storage
-
-Use `SplitComplexLayout{32}()` directly to keep the usual site order and
-store the real and imaginary parts of 32 sites separately. Gauge links and
-spinors can have different layouts. This one-rank example uses native
-links and an antiperiodic spinor in time.
-
-```julia
-layout = SplitComplexLayout{32}()
-q = LatticeMatrix(3,4,4,dims,grid; layout, phases=(1,1,1,-1))
-reorder!(q, x)
-U = [LatticeMatrix(3,3,4,dims,grid) for _ in 1:4]
-D = WilsonDiracOperator4D(U, 0.08)
-result = similar(q)
-mul!(result, D, q)
-```
-
-Pass `layout=layout` to each link constructor to use the same layout
-for all fields. See the [Wilson timings with halo updates](benchmark/split_complex.md)
-for both choices.
-
-Wrap a component layout in `EvenOddLayout` to group sites by parity first.
-Each choice is part of the concrete Julia type.
-
-```julia
-blocked = EvenOddLayout(BlockedLayout{32}())
-split = EvenOddLayout(SplitComplexLayout{32}())
-psi = LatticeMatrix(3,4,4,dims,grid; layout=blocked)
-chi = LatticeMatrix(3,4,4,dims,grid; layout=split)
-reorder!(psi, z)
-reorder!(chi, psi)
-```
-
-### Storage and access
-
-For a packed field `x`, `x.A` exposes the original logical padded axes to kernels.
-`Array(x.A)` returns a logical host copy. Use `vec(layout_storage(x))` to
-access the native physical order. With local volume `V = prod(x.PN)` and
-`C = x.NC1*x.NC2`, the first `C*V` entries form the packed core. The remaining
-entries store all ghost cells in column-major order, including corners. Call
-`mark_halo_dirty!(x)` after writing through either accessor. Use `reorder!`
-or `substitute!` for bulk transfers on accelerators.
-
-| Policy | Core order, fastest axis first |
-|---|---|
-| `StandardLayout()` | Component, lexicographic site in the native padded array |
-| `EvenOddLayout()` | Component, compressed site, global parity (even first) |
-| `SiteFirstLayout()` | Site, component |
-| `BlockedLayout{B}()` | Lane within block, component, block |
-| `SplitComplexLayout{B}()` | Lane, real or imaginary part, component, block |
-| `EvenOddLayout(inner)` | Order specified by `inner` within each contiguous half, even first |
-
-The inner layout can be `StandardLayout()` (the default), `SiteFirstLayout()`,
-`BlockedLayout{B}()` or `SplitComplexLayout{B}()`. Block width B must be a
-positive divisor of the local volume V for a standalone layout, or of
-V/2 for an even-odd layout. There is no padding between blocks.
-
-Split storage requires an isbits complex element type. Each component of
-a block stores B consecutive real parts followed by B imaginary parts.
-The underlying complex allocation has the same size as for other layouts.
-Inspect scalar entries through `reinterpret(real(eltype(chi.A)), vec(layout_storage(chi)))`.
-Ghost cells retain interleaved real and imaginary parts. Use `chi.A` for
-logical complex values. See the [layout measurements](benchmark/composed_layouts.md)
-for both full Wilson and parity-restricted kernels.
-
-### Parity views and Wilson hopping
-
-Parity uses one-based global coordinates. The first even local extent among
-the selected dimensions is compressed by two. At least one such extent is
-required. `EvenOddLayout(parity_ndims=4)` excludes the fifth coordinate from
-the parity sum for domain-wall fields. This also works with
-`EvenOddLayout(BlockedLayout{8}(); parity_ndims=4)`.
-`evenodd_view(x, true)` and
-`evenodd_view(x, false)` support `axpby!`, `dot` and `clear_matrix!` on a
-single contiguous half. The two operands of a parity dot product or
-`axpby!` can use different inner layouts. Use matching parity definitions
-and geometry. The layout leaves the choice of preconditioner to the solver.
-
-For three-color Wilson fermions, use opposite parity views to compute
-the positive hopping term in `D = I - κH`. For example, given a Wilson
-operator `D` and the even-odd spinor `z` above, the following writes
-`κ H_oe z_e` and leaves the even sites of `out` untouched.
-
-```julia
-out = similar(z)
-wilson_hop!(evenodd_view(out, false), D, evenodd_view(z, true))
-```
-
-Use four even global extents and an even local x extent. The direct
-single-rank kernel supports standard and even-odd periodic links and
-spinor boundary factors in {-1, 0, 1}. It reads the core directly, even
-when the input halo is stale. The halo path requires `nw ≥ 1`. It updates
-one parity on the inner faces where compact communication buffers and
-even face areas permit it. Other cases use the regular halo exchange.
-A partial update leaves the full halo marked dirty. See the
-[CPU and GPU comparisons](benchmark/composed_layouts.md).
-
-### Custom permutations
-
-To define a custom core permutation, subtype `AbstractLatticeLayout` with an
-isbits type and implement `LatticeMatrices.layout_index`. The mapping must be
-a bijection onto `1:C*V`, valid in an inbounds device kernel. For example,
-this policy reverses the site order of a two-dimensional lattice.
-
-```julia
-struct Reverse2D <: AbstractLatticeLayout end
-@inline function LatticeMatrices.layout_index(::Reverse2D, c, x, dims, coords, C)
-    site = x[1] + dims[1]*(x[2]-1)
-    return c + C*(prod(dims)-site)
-end
-r = LatticeMatrix(3,4,2,(8,8),(1,1); layout=Reverse2D())
-```
-
-The component `c` and local core coordinates `x` are one-based. The MPI
-Cartesian coordinates `coords` are zero-based. Test custom permutations on
-the host before using them in kernels. See [layout tests](test/layouts.jl)
-and the [comparison benchmark](benchmark/layouts.jl).
+See the [layout guide](LAYOUTS.md) for all supported layouts, conversions,
+parity views and [CPU and GPU Wilson bar charts](LAYOUTS.md#wilson-benchmarks).

@@ -74,7 +74,7 @@ end
         U = [LatticeMatrix(d .* values(3),4,grid;layout=links) for d in 1:4]
         y = similar(x)
         D = WilsonDiracOperator4D(U,0.08)
-        if layout isa SplitComplexLayout
+        if LatticeMatrices._inner_layout(layout) isa SplitComplexLayout
             # A stale spinor must refresh the interleaved ghosts of a split core.
             fill!(view(vec(layout_storage(x)),12prod(x.PN)+1:length(x.A)),ComplexF64(NaN))
             mark_halo_dirty!(x)

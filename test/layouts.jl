@@ -114,7 +114,8 @@ end
         links = [LatticeMatrix(d .* data(3),4,grid; layout=link_layout) for d in 1:4]
         D = WilsonDiracOperator4D(links,0.08)
         H = WilsonDiracOperator4D_Donly(links)
-        if layout isa SplitComplexLayout
+        if layout isa SplitComplexLayout || layout isa (EvenOddLayout{P,<:SplitComplexLayout} where P)
+            @test f.A isa LatticeMatrices._SplitWilson4D
             # All five fields have split cores and interleaved ghosts.
             for a in (f, links...)
                 first_ghost = a.NC1 * a.NC2 * prod(a.PN) + 1
@@ -137,6 +138,9 @@ end
     # that is not a power of two and the degenerate interleaved case.
     @test all(isapprox.(apply(SplitComplexLayout{6}(),SplitComplexLayout{8}()),ref))
     @test all(isapprox.(apply(SplitComplexLayout{1}()),ref))
+    split = EvenOddLayout(SplitComplexLayout{6}())
+    links = EvenOddLayout(SplitComplexLayout{8}())
+    @test all(isapprox.(apply(split,links),ref))
     @test all(isapprox.(apply(nothing,EvenOddLayout()),ref))
     @test all(isapprox.(apply(SiteFirstLayout(),nothing),ref))
 end

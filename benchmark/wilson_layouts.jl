@@ -11,10 +11,24 @@ if GPU
     CUDA.allowscalar(false)
 end
 
-# --split-complex compares only lexicographic layouts, keeping the earlier
-# six-case suite unchanged when the flag is absent.
+# --split-complex compares lexicographic layouts. --eo-split isolates
+# the effects of parity ordering and split-complex storage on the full D.
+# --all-layouts also exercises each built-in inner layout in both orders.
+const ALL_LAYOUTS = "--all-layouts" in ARGS
+const EO_SPLIT = "--eo-split" in ARGS
 const SPLIT_COMPLEX = "--split-complex" in ARGS
-const POLICIES = if SPLIT_COMPLEX
+const POLICIES = if ALL_LAYOUTS
+    (("default", nothing), ("standard", StandardLayout()),
+     ("site_first", SiteFirstLayout()), ("blocked_32", BlockedLayout{32}()),
+     ("split_32", SplitComplexLayout{32}()), ("even_odd", EvenOddLayout()),
+     ("eo_site_first", EvenOddLayout(SiteFirstLayout())),
+     ("eo_blocked_32", EvenOddLayout(BlockedLayout{32}())),
+     ("eo_split_32", EvenOddLayout(SplitComplexLayout{32}())))
+elseif EO_SPLIT
+    (("default", nothing), ("even_odd", EvenOddLayout()),
+     ("split_32", SplitComplexLayout{32}()),
+     ("eo_split_32", EvenOddLayout(SplitComplexLayout{32}())))
+elseif SPLIT_COMPLEX
     (("default", nothing), ("standard", StandardLayout()),
      ("site_first", SiteFirstLayout()), ("blocked_32", BlockedLayout{32}()),
      ("split_32", SplitComplexLayout{32}()))
@@ -25,7 +39,12 @@ else
         ("blocked_8", BlockedLayout{8}()), ("blocked_32", BlockedLayout{32}()),
     )
 end
-const DEFAULT_TRIALS = GPU ? "120" : (SPLIT_COMPLEX ? "20" : "18")
+# Keep complete rotations for each suite.
+const DEFAULT_TRIALS = if ALL_LAYOUTS
+    GPU ? "126" : "18"
+else
+    GPU ? "120" : (SPLIT_COMPLEX || EO_SPLIT ? "20" : "18")
+end
 const TRIALS = parse(Int, get(ENV, "WILSON_TRIALS", DEFAULT_TRIALS))
 const SPINOR_ONLY = "--spinor-only" in ARGS
 # Compare actual mul! calls with clean, stale spinor and stale spinor + link halos.

@@ -1,5 +1,9 @@
 # Composed even-odd layouts in Wilson kernels
 
+For current full Wilson results with the specialized even-odd split kernel,
+see [the layout guide](../LAYOUTS.md#wilson-benchmarks). The measurements
+below predate that change and include the separate one-parity hop.
+
 The CPU favored plain even-odd storage. For GPU hops at 24⁴, blocking
 32 sites gave a small improvement. Separating the real and imaginary
 parts had little additional effect with matched links. The fastest GPU

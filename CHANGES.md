@@ -18,8 +18,9 @@ preserve the public v1 API.
   padded cells and preserving the existing rank-local result.
 - Reduce Wilson halo traffic and copying with boundary-only updates, contiguous
   time faces, and direct z-plane transfers on short local time domains.
-- Support projected time-face communication for Wilson normal-operator scratch
-  fields while preserving full halos for public field operations.
+- Exchange two projected spins per physical face for double-precision Wilson
+  normal-operator intermediates and CG scratch fields. Overlap MPI with
+  interior work in all split directions and retain full public output halos.
 
 ## Previous release highlights
 

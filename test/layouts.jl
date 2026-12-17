@@ -129,6 +129,53 @@ end
     @test all(isapprox.(apply(SiteFirstLayout(),nothing),ref))
 end
 
+@testset "Wilson hopping between parity views" begin
+    n = test_comm_size()
+    # With two ranks the second local time origin has odd global parity.
+    grid = (1,1,1,n)
+    dims = (6,4,2,iseven(n) ? 3n : 4n)
+    values(m) = reshape(cis.(1:3m*prod(dims)),3,m,dims...)
+    mask = reshape([iseven(sum(Tuple(i))) for i in CartesianIndices(dims)],1,1,dims...)
+    for (links,phases) in ((EvenOddLayout(),(1,1,1,-1)), (nothing,(-1,0,1,1)),
+                           (SiteFirstLayout(),(1,1,1,-1)))
+        x = LatticeMatrix(values(4),4,grid; layout=EvenOddLayout(),phases)
+        y = similar(x)
+        U = [LatticeMatrix(d .* values(3),4,grid; layout=links) for d in 1:4]
+        D = WilsonDiracOperator4D(U,0.08)
+        mul!(y,WilsonDiracOperator4D_Donly(U),x)
+        expected = (2 * D.κ) .* gather_and_bcast_matrix(y)
+        # A valid face left over from the reference call could mask a bad read.
+        core = 12prod(x.PN)
+        fill!(view(vec(layout_storage(x)),core+1:length(x.A)),ComplexF64(NaN))
+        mark_halo_dirty!(x)
+        fill!(layout_storage(y),3)
+        mark_halo_dirty!(y)
+        @test_throws ArgumentError wilson_hop!(evenodd_view(y,true),D,evenodd_view(x,true))
+        out = evenodd_view(y,false)
+        @test wilson_hop!(out,D,evenodd_view(x,true)) === out
+        @test halo_is_dirty(y)
+        direct = n == 1 && !(links isa SiteFirstLayout)
+        compact = !LatticeMatrices._uses_full_halo_buffers(layout_storage(x))
+        @test halo_is_dirty(x) == (direct || compact)
+        if compact
+            raw = vec(Array(layout_storage(x)))
+            written = count(isfinite, @view(raw[core+1:end]))
+            faces = sum(prod(x.PN) ÷ extent for extent in x.PN)
+            @test written == (direct ? 0 : 12faces)
+        end
+        @test gather_and_bcast_matrix(y) ≈ ifelse.(mask,3,expected)
+        wilson_hop!(evenodd_view(y,true),D,evenodd_view(x,false))
+        @test gather_and_bcast_matrix(y) ≈ expected
+        ensure_halo!(x)
+        @test !halo_is_dirty(x)
+        @test all(isfinite, Array(x.A))
+    end
+    bad = LatticeMatrix(3,4,4,(4,3,2,2n),grid;layout=EvenOddLayout())
+    u = LatticeMatrix(3,3,4,(4,3,2,2n),grid)
+    @test_throws ArgumentError wilson_hop!(evenodd_view(bad,true),
+        WilsonDiracOperator4D(fill(u,4),0.08),evenodd_view(bad,false))
+end
+
 @testset "staggered and domain-wall operators" begin
     n = test_comm_size()
     dims = (2n,2,2,2)

@@ -57,8 +57,8 @@ function reference_results(ref)
     return (; full, hop, schur)
 end
 
-function check_result(op, f, expected)
-    @assert !halo_is_dirty(f.x)
+function check_result(op, f, expected; dirty=false)
+    @assert halo_is_dirty(f.x) == dirty
     if op in (:split_full, :wilson_spinor_halo)
         return maximum(abs, gather_matrix(f.y) .- expected.full)
     end
@@ -114,9 +114,11 @@ function benchmark_eo(n)
     flush(stdout)
 end
 
-print_header()
-for n in (12,24)
-    benchmark_eo(n)
-    GC.gc()
-    GPU && CUDA.reclaim()
+if abspath(PROGRAM_FILE) == @__FILE__
+    print_header()
+    for n in (12,24)
+        benchmark_eo(n)
+        GC.gc()
+        GPU && CUDA.reclaim()
+    end
 end

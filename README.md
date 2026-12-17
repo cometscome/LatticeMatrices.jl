@@ -356,6 +356,25 @@ the parity sum for domain-wall fields. `evenodd_view(x, true)` and
 single contiguous half. Storage order alone does not apply a Schur
 preconditioner. Packed fields exchange full faces through native MPI buffers.
 
+For three-color Wilson fermions, use opposite parity views to compute
+the positive hopping term in `D = I - κH`. For example, given a Wilson
+operator `D` and the even-odd spinor `z` above, the following writes
+`κ H_oe z_e` and leaves the even sites of `out` untouched.
+
+```julia
+out = similar(z)
+wilson_hop!(evenodd_view(out, false), D, evenodd_view(z, true))
+```
+
+Use four even global extents and an even local x extent. The direct
+single-rank kernel supports standard and even-odd periodic links and
+spinor boundary factors in {-1, 0, 1}. It reads the core directly, even
+when the input halo is stale. The halo path requires `nw ≥ 1`. It updates
+one parity on the inner faces where compact communication buffers and
+even face areas permit it. Other cases use the regular halo exchange.
+A partial update leaves the full halo marked dirty. See the
+[CPU and GPU comparisons](benchmark/wilson_hop.md).
+
 To define a custom core permutation, subtype `AbstractLatticeLayout` with an
 isbits type and implement `LatticeMatrices.layout_index`. The mapping must be
 a bijection onto `1:C*V`, valid in an inbounds device kernel. For example,

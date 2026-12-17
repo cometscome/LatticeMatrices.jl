@@ -6,6 +6,10 @@ preserve the public v1 API.
 
 ## 1.3.0 (unreleased)
 
+- Add opt-in standard, even-odd, site-first, blocked and user-defined layouts
+  through `LatticeMatrix(...; layout=...)`, with `reorder!` and parity views.
+  The default constructor retains its original concrete type.
+
 - Wilson SU(3) stencils process both projected spin components together in
   the same double-precision JACC kernel across CPU and GPU backends using
   Julia's `VecElement`, `muladd` and `fma`. Each link uses one packed

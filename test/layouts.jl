@@ -1,0 +1,140 @@
+using LatticeMatrices, LinearAlgebra, Test
+
+struct ReverseSiteLayout <: AbstractLatticeLayout end
+@inline function LatticeMatrices.layout_index(::ReverseSiteLayout,c,x,dims,coords,nc)
+    site = (x[2]-1)*dims[1] + x[1]
+    return (prod(dims)-site)*nc+c
+end
+
+@testset "layout constructors, communication and kernels" begin
+    n = test_comm_size()
+    grid = (n,1)
+    dims = (3n,4)
+    input = reshape(ComplexF64.(1:prod(dims)*4),2,2,dims...)
+    phases = (0, -1)
+    ref = LatticeMatrix(input,2,grid; phases)
+    @test ref isa LatticeMatrices.LatticeMatrix_standard
+    @test lattice_layout(ref) == StandardLayout()
+    for layout in (StandardLayout(), EvenOddLayout(), SiteFirstLayout(),
+                   BlockedLayout{4}(), ReverseSiteLayout())
+        f = LatticeMatrix(input,2,grid; phases,layout)
+        @test f isa LatticeMatrix_general
+        @test lattice_layout(f) == layout
+        @test Array(f.A) == Array(ref.A)
+        @test gather_and_bcast_matrix(f) == input
+        @test allsum(f) == allsum(ref)
+        @test lattice_memory_report(ref).data_bytes == lattice_memory_report(f).data_bytes
+        g = similar(f)
+        @test typeof(g) === typeof(f)
+        @test layout_storage(g) !== layout_storage(f)
+        reorder!(g,ref)
+        @test halo_is_dirty(g)
+        axpby!(2.0,f,3.0,g)
+        @test dot(g,f) ≈ 5dot(ref,ref)
+        @test gather_and_bcast_matrix(g) == 5input
+        add_matrix!(g,f,-1.0)
+        h = similar(ref)
+        reorder!(h,g)
+        @test gather_and_bcast_matrix(h) == 4input
+        mul!(g,f,f)
+        mul!(h,ref,ref)
+        @test gather_and_bcast_matrix(g) == gather_and_bcast_matrix(h)
+        for delta in ((1,-1), (4,0))
+            a,b = shift_L(f,delta), shift_L(ref,delta)
+            try
+                @test typeof(a.data) === typeof(f)
+                substitute!(g,a)
+                substitute!(h,b)
+                @test gather_and_bcast_matrix(g) == gather_and_bcast_matrix(h)
+            finally
+                release!(a)
+                release!(b)
+            end
+        end
+        @test lattice_memory_report(f).scratch_inuse == 0
+        raw = vec(Array(layout_storage(f)))
+        if layout isa EvenOddLayout
+            # The odd local x extent flips the origin on odd MPI ranks.
+            sites = [input[:,:,f.coords[1]*3+i,j] for j=1:4 for i=1:3]
+            expected = [3*(j-1)+i for p=0:1 for pair=0:1 for i=1:3
+                        for j in (2pair+1,2pair+2) if (3*f.coords[1]+i+j)%2 == p]
+            # The order within each parity follows the compressed y axis.
+            @test raw[1:48] == vcat(vec.(sites[expected])...)
+            @test evenodd_site_range(f,true) == 1:6
+            even,odd = evenodd_view(f,true),evenodd_view(f,false)
+            @test dot(even,even)+dot(odd,odd) ≈ dot(f,f)
+            @test_throws DimensionMismatch dot(even,odd)
+            reorder!(g,f)
+            axpby!(2.0,even,1.0,evenodd_view(g,true))
+            clear_matrix!(evenodd_view(g,false))
+            @test halo_is_dirty(g)
+            @test vec(Array(layout_storage(g)))[1:48] == vcat(3raw[1:24], zeros(24))
+        elseif layout isa SiteFirstLayout
+            @test raw[1:12] == vec(input[1,1,3*f.coords[1]+1:3*f.coords[1]+3,:])
+        elseif layout isa ReverseSiteLayout
+            @test raw[1:4] == vec(input[:,:,3*f.coords[1]+3,4])
+        end
+    end
+    @test_throws ArgumentError LatticeMatrix(1,1,2,(3n,3),grid; layout=EvenOddLayout())
+    @test_throws ArgumentError LatticeMatrix(1,1,2,dims,grid; layout=BlockedLayout{5}())
+    @test_throws DimensionMismatch reorder!(ref,LatticeMatrix(1,1,2,dims,grid))
+end
+
+@testset "checkerboard dimensions and halo widths" begin
+    grid = (1,1,1,1,1)
+    for w in (0,2)
+        input = reshape(ComplexF32.(1:48),1,1,2,2,2,2,3)
+        kw = (; nw=w, comm0=SerialCommunicator(), device_mapping=:current)
+        f = LatticeMatrix(input,5,grid; kw...,layout=EvenOddLayout(parity_ndims=4))
+        @test Array(f.A) == Array(LatticeMatrix(input,5,grid; kw...).A)
+        @test vec(Array(layout_storage(f)))[1:24] ==
+            [input[1,1,i] for i in CartesianIndices((2,2,2,2,3)) if iseven(sum(Tuple(i)[1:4]))][:]
+    end
+end
+
+@testset "Wilson in general layouts" begin
+    n = test_comm_size()
+    grid = (1,1,1,n)
+    dims = (4,2,2,3n)
+    data(m) = reshape(complex.(sin.(1:3m*prod(dims)),cos.(1:3m*prod(dims))),3,m,dims...)
+    function apply(layout)
+        f = LatticeMatrix(data(4),4,grid; layout,phases=(1,1,1,-1))
+        U = LatticeMatrix(data(3),4,grid; layout)
+        D = WilsonDiracOperator4D([U,U,U,U],0.08)
+        g = similar(f)
+        mul!(g,D,f)
+        @test !any(isnan,g)
+        return gather_and_bcast_matrix(g)
+    end
+    ref = apply(nothing)
+    @test apply(StandardLayout()) ≈ ref
+    @test apply(EvenOddLayout()) ≈ ref
+end
+
+@testset "staggered and domain-wall operators" begin
+    n = test_comm_size()
+    dims = (2n,2,2,2)
+    grid = (n,1,1,1)
+    function evaluate_layout(layout)
+        values(m,d) = reshape(complex.(sin.(1:3m*prod(d))),3,m,d...)
+        U = LatticeMatrix(values(3,dims),4,grid; layout)
+        links = [U,U,U,U]
+        stag = StaggeredDiracOperator4D(links,0.12)
+        x = LatticeMatrix(values(1,dims),4,grid; layout)
+        y = similar(x)
+        mul!(y,stag,x)
+        dw = D5DW_MobiusDomainwallOperator5D(links,3,0.13,-1.0,2.0,1.0)
+        z = LatticeMatrix(values(4,(dims...,3)),5,(grid...,1); layout)
+        out = similar(z)
+        mul!(out,dw,z)
+        primal = gather_and_bcast_matrix(out)
+        mul!(out,dw',z)
+        @test lattice_memory_report(z).scratch_inuse == 0
+        return (gather_and_bcast_matrix(y),primal,gather_and_bcast_matrix(out))
+    end
+    baseline = evaluate_layout(nothing)
+    packed = evaluate_layout(EvenOddLayout(parity_ndims=4))
+    for (a,b) in zip(baseline,packed)
+        @test a ≈ b
+    end
+end

@@ -20,6 +20,7 @@ JACC.@init_backend
 using JACC, StaticArrays
 
 include("communication_helpers.jl")
+include("layouts.jl")
 include("zero_boundary_phase.jl")
 include("zero_boundary_clover.jl")
 

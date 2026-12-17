@@ -310,6 +310,71 @@ nonzero shifted operation.
 
 ---
 
+#### Physical layouts
+
+Omitting `layout` keeps the original `LatticeMatrix_standard` type. Supplying
+a layout constructs a distinct `LatticeMatrix_general`. The following example
+uses one rank.
+
+```julia
+using LatticeMatrices, LinearAlgebra
+dims, grid = (8,8,8,8), (1,1,1,1)
+x = LatticeMatrix(3,4,4,dims,grid)
+y = LatticeMatrix(3,4,4,dims,grid; layout=StandardLayout())
+z = LatticeMatrix(3,4,4,dims,grid; layout=EvenOddLayout())
+reorder!(z, x)
+axpby!(1.0, evenodd_view(z,true), 0.5, evenodd_view(z,true))
+reorder!(y, z)
+ensure_halo!(y)
+```
+
+`similar` and materialized shifts preserve the layout. `reorder!` copies the
+core between fields with matching local geometry, matrix shape and halo width.
+It leaves the destination's boundary phases in effect and invalidates its
+halo. `lattice_layout(x)` returns the policy. The standard policy hands the
+same padded backend arrays and indexers to the existing kernels.
+
+For packed layouts, `x.A` exposes the original logical padded axes to kernels.
+`Array(x.A)` returns a logical host copy. Use `vec(layout_storage(x))` to
+access the native physical order. With local volume `V = prod(x.PN)` and
+`C = x.NC1*x.NC2`, the first `C*V` entries form the packed core. The remaining
+entries store all ghost cells in column-major order, including corners. Call
+`mark_halo_dirty!(x)` after writing through either accessor. Use `reorder!`
+or `substitute!` for bulk transfers on accelerators.
+
+| Policy | Core order, fastest axis first |
+|---|---|
+| `EvenOddLayout()` | Component, compressed site, global parity (even first) |
+| `SiteFirstLayout()` | Site, component |
+| `BlockedLayout{B}()` | Lane within block, component, block. B must divide V |
+
+Parity uses one-based global coordinates. The first even local extent among
+the selected dimensions is compressed by two. At least one such extent is
+required. `EvenOddLayout(parity_ndims=4)` excludes the fifth coordinate from
+the parity sum for domain-wall fields. `evenodd_view(x, true)` and
+`evenodd_view(x, false)` support `axpby!`, `dot` and `clear_matrix!` on a
+single contiguous half. Storage order alone does not apply a Schur
+preconditioner. Packed fields exchange full faces through native MPI buffers.
+
+To define a custom core permutation, subtype `AbstractLatticeLayout` with an
+isbits type and implement `LatticeMatrices.layout_index`. The mapping must be
+a bijection onto `1:C*V`, valid in an inbounds device kernel. For example,
+this policy reverses the site order of a two-dimensional lattice.
+
+```julia
+struct Reverse2D <: AbstractLatticeLayout end
+@inline function LatticeMatrices.layout_index(::Reverse2D, c, x, dims, coords, C)
+    site = x[1] + dims[1]*(x[2]-1)
+    return c + C*(prod(dims)-site)
+end
+r = LatticeMatrix(3,4,2,(8,8),(1,1); layout=Reverse2D())
+```
+
+The component `c` and local core coordinates `x` are one-based. The MPI
+Cartesian coordinates `coords` are zero-based. Test custom permutations on
+the host before using them in kernels. See [layout tests](test/layouts.jl)
+and the [comparison benchmark](benchmark/layouts.jl).
+
 ### 3) Linear algebra on lattices
 
 Per-site matrix operations follow BLAS-like semantics. The test suite shows full coverage (plain/adjoint inputs, shifted views):

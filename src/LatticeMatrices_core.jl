@@ -421,13 +421,17 @@ end
 # constructor + heavy init (still cheap to call)
 # ---------------------------------------------------------------------------
 function LatticeMatrix(NC1, NC2, dim, gsize, PEs; nw=1, elementtype=ComplexF64, phases=ones(dim),
-    comm0=nothing, numtemps=0, device_mapping=:auto, mpi_transport=_default_mpi_transport())
+    comm0=nothing, numtemps=0, device_mapping=:auto, mpi_transport=_default_mpi_transport(), layout=nothing)
+    layout === nothing || return LatticeMatrix_general(NC1, NC2, dim, gsize, PEs;
+        layout, nw, elementtype, phases, comm0, numtemps, device_mapping, mpi_transport)
     return LatticeMatrix_standard(NC1, NC2, dim, gsize, PEs;
         nw, elementtype, phases, comm0, numtemps, device_mapping, mpi_transport)
 end
 
 function LatticeMatrix(A, dim, PEs; nw=1, phases=ones(dim), comm0=nothing, numtemps=0,
-    device_mapping=:auto, mpi_transport=_default_mpi_transport())
+    device_mapping=:auto, mpi_transport=_default_mpi_transport(), layout=nothing)
+    layout === nothing || return LatticeMatrix_general(A, dim, PEs;
+        layout, nw, phases, comm0, numtemps, device_mapping, mpi_transport)
     return LatticeMatrix_standard(A, dim, PEs;
         nw, phases, comm0, numtemps, device_mapping, mpi_transport)
 end
@@ -666,7 +670,11 @@ function allsum(ls::TL) where {D,T,AT,NC1,NC2,TL<:LatticeMatrix{D,T,AT,NC1,NC2}}
     NN = ls.PN
     indices = ntuple(i -> (i == 1 || i == 2) ? Colon() : (ls.nw+1):(ls.nw+NN[i-2]), D + 2)
     # sum all elements in the local array
-    local_sum = sum(ls.A[indices...])
+    local_sum = if ls.A isa _LayoutArray
+        sum(view(vec(layout_storage(ls)), 1:NC1*NC2*prod(ls.PN)))
+    else
+        sum(ls.A[indices...])
+    end
     #local_sum = sum(ls.A[:, :, ls.nw+1:ls.nw+NN[1], ls.nw+1:ls.nw+NN[2], ls.nw+1:ls.nw+NN[3], ls.nw+1:ls.nw+NN[4]])
     # reduce to all processes
     global_sum = _reduce_sum(local_sum, 0, ls.cart)
@@ -698,7 +706,9 @@ Base.@noinline function set_halo!(ls::TL) where {D,T,AT,NC1,NC2,DI,TL<:LatticeMa
 end
 
 Base.@noinline function set_halo!(ls::TL) where {D,T,AT,NC1,NC2,nw,DI,TL<:LatticeMatrix{D,T,AT,NC1,NC2,nw,DI}}
-    if !_try_wilson_halo!(ls)
+    if ls.A isa _LayoutArray
+        _layout_halo!(ls)
+    elseif !_try_wilson_halo!(ls)
         if _comm_size(ls.cart) == 1
             for id = 1:D
                 exchange_dim_local!(ls, id)
@@ -1383,8 +1393,7 @@ function gather_matrix(ls::TL;
     # 1) Build view of the interior block (without halos)
     #    Spatial dims are shifted by +2 because array layout = (NC1, NC2, X, Y, Z, ...)
     interior_idx = ntuple(i -> (i <= 2 ? Colon() : (ls.nw+1):(ls.nw+ls.PN[i-2])), D + 2)
-    @views local_view = ls.A[interior_idx...]   # a view on device/host
-    local_block_cpu = Array(local_view)        # ensure host memory for MPI
+    local_block_cpu = _host_block(ls.A, interior_idx)
 
     # Flatten to 1D send buffer for simple point-to-point
     sendbuf = reshape(local_block_cpu, :)
@@ -1454,8 +1463,7 @@ function gather_and_bcast_matrix(ls::TL;
 
     # --- 1) local interior (no halo) on HOST ---
     interior_idx = ntuple(i -> (i <= 2 ? Colon() : (ls.nw+1):(ls.nw+ls.PN[i-2])), D + 2)
-    @views local_view = ls.A[interior_idx...]
-    local_block_cpu = Array(local_view)              # host buffer
+    local_block_cpu = _host_block(ls.A, interior_idx)
     sendbuf = reshape(local_block_cpu, :)
 
     # helper to place a block at correct global offsets

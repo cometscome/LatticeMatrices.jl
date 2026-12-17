@@ -1467,18 +1467,32 @@ end
     return color, spin, site
 end
 
+# Packed arrays use a single work item per site. This keeps all twelve
+# components on the same logical fifth-coordinate pair. Native arrays retain
+# their component-parallel launch.
+@inline _domainwall_combine_count(f) = (f.A isa _LayoutArray ? 1 : 12) * prod(f.PN)
+
+@inline function _domainwall_combine_work(i, destination, indexer, nw)
+    if destination isa _LayoutArray
+        return delinearize(indexer, i, nw), 1:3, 1:4
+    end
+    color, spin, site = _domainwall_component_site(i)
+    return delinearize(indexer, site, nw), color:color, spin:spin
+end
+
 function kernel_domainwall_mobius_adjoint_combine3!(
     linear_index, destination, wilson_adjoint, psi, mass,
     coeff_plus, coeff_minus, ::Val{nw}, indexer, ::Val{L5},
 ) where {nw,L5}
-    color, spin, site = _domainwall_component_site(linear_index)
-    indices = delinearize(indexer, site, nw)
+    indices, colors, spins = _domainwall_combine_work(linear_index, destination, indexer, nw)
     scale = one(mass)
     fifth = -coeff_minus
-    _kernel_domainwall_adjoint_combine3!(
-        destination, wilson_adjoint, psi, color, spin, indices,
-        coeff_plus, fifth, fifth, scale, scale, scale, mass,
-        Val(L5), Val(nw))
+    for spin in spins, color in colors
+        _kernel_domainwall_adjoint_combine3!(
+            destination, wilson_adjoint, psi, color, spin, indices,
+            coeff_plus, fifth, fifth, scale, scale, scale, mass,
+            Val(L5), Val(nw))
+    end
     return nothing
 end
 
@@ -1486,16 +1500,17 @@ function kernel_domainwall_generalized_adjoint_combine3!(
     linear_index, destination, wilson_adjoint, psi, mass, a, b, c,
     ::Val{nw}, indexer, ::Val{L5},
 ) where {nw,L5}
-    color, spin, site = _domainwall_component_site(linear_index)
-    indices = delinearize(indexer, site, nw)
+    indices, colors, spins = _domainwall_combine_work(linear_index, destination, indexer, nw)
     fifth = indices[5] - nw
     fifth_plus = ifelse(fifth == L5, 1, fifth + 1)
     fifth_minus = ifelse(fifth == 1, L5, fifth - 1)
-    _kernel_domainwall_adjoint_combine3!(
-        destination, wilson_adjoint, psi, color, spin, indices,
-        b[fifth], c[fifth_plus], c[fifth_minus],
-        a[fifth], a[fifth_plus], a[fifth_minus], mass,
-        Val(L5), Val(nw))
+    for spin in spins, color in colors
+        _kernel_domainwall_adjoint_combine3!(
+            destination, wilson_adjoint, psi, color, spin, indices,
+            b[fifth], c[fifth_plus], c[fifth_minus],
+            a[fifth], a[fifth_plus], a[fifth_minus], mass,
+            Val(L5), Val(nw))
+    end
     return nothing
 end
 
@@ -1535,7 +1550,7 @@ function LinearAlgebra.mul!(C::TC,
                 scratch_data, U1, U2, U3, U4,
                 wilson_params.κ_wilson, ψdata, Val(nw), C.indexer)
             _parallel_for_mutating!(C,
-                12 * prod(C.PN), kernel_domainwall_mobius_adjoint_combine3!,
+                _domainwall_combine_count(C), kernel_domainwall_mobius_adjoint_combine3!,
                 Cdata, scratch_data, ψdata, mass,
                 coeff_plus, coeff_minus, Val(nw), C.indexer, Val(L5))
         finally
@@ -1609,7 +1624,7 @@ function LinearAlgebra.mul!(C::TC,
                 scratch_data, U1, U2, U3, U4,
                 wilson_params.κ_wilson, psi_data, Val(nw), C.indexer)
             _parallel_for_mutating!(C,
-                12 * prod(C.PN), kernel_domainwall_generalized_adjoint_combine3!,
+                _domainwall_combine_count(C), kernel_domainwall_generalized_adjoint_combine3!,
                 get_matrix(C), scratch_data, psi_data, mass, a, b, c,
                 Val(nw), C.indexer, Val(L5))
         finally

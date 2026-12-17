@@ -87,6 +87,7 @@ end
 
 include("Latticeindices.jl")
 include("LatticeMatrices_core.jl")
+include("layouts.jl")
 include("measurements/global_source.jl")
 include("measurements/projected_bilinear_slices.jl")
 include("measurements/domainwall_physical.jl")
@@ -731,8 +732,8 @@ function _materialize_direct_shift_reusing_source(
         else
             plan = _direct_shift_plan(data, shift)
             _pack_direct_shift!(result_array, data, plan.send_fragments)
-            _exchange_direct_shift!(data.A, result_array, data, plan)
-            _unpack_direct_shift!(result, data.A, plan.recv_fragments)
+            _exchange_direct_shift!(layout_storage(data), result_array, data, plan)
+            _unpack_direct_shift!(result, layout_storage(data), plan.recv_fragments)
         end
         _release_lease!(source_lease)
         zeroshift = ntuple(_ -> 0, D)

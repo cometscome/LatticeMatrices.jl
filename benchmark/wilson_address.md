@@ -1,5 +1,7 @@
 # Wilson D after reusing physical site addresses
 
+See the [follow-up measurements with halo updates and parity kernels](wilson_halo.md).
+
 The 24⁴ CPU median for even-odd storage fell from 509.62 to 38.29 ms.
 The original layout took 44.83 ms. On CUDA the original took 0.510 ms,
 and the four packed configurations took 0.549 to 0.576 ms when gauge

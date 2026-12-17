@@ -4,7 +4,8 @@ The `layout` keyword controls the order of values in memory. Logical
 coordinates, matrix indices and the Wilson operator API stay the same.
 Spinors and gauge links can use different layouts.
 
-[Available layouts](#available-layouts) · [Version comparison](#version-comparison) ·
+[Available layouts](#available-layouts) · [Layout diagrams](#layout-diagrams) ·
+[Version comparison](#version-comparison) ·
 [Wilson benchmarks](#wilson-benchmarks) ·
 [Examples](#examples) · [Parity views](#parity-views-and-wilson-hopping) ·
 [Custom permutations](#custom-permutations) · [README](README.md)
@@ -29,6 +30,47 @@ For a local volume `V = prod(x.PN)`, the positive block width `B` must
 divide `V` in lexicographic order or `V ÷ 2` in even-odd order. Blocks
 never straddle the two halves. A [custom layout](#custom-permutations)
 can define a different permutation of the core.
+
+## Layout diagrams
+
+All three diagrams use a 4 × 2 lattice on one rank with two `ComplexF64`
+components, A and B, per site and no halo (`nw=0`). Site numbers follow
+Julia's column-major order, so x varies first. A3 is component A at site 3
+in every layout.
+
+### Component order
+
+Follow A1 and A2 from left to right. In standard order, B1 sits between
+them. Site-first order puts all eight A values together. With two sites
+per block, blocked order groups A1 and A2 before B1 and B2. The bottom
+two rows expand that first block to show where the real and imaginary
+parts go.
+
+![Standard, site-first and blocked orders for eight sites, with the real and imaginary parts of the first block interleaved or split.](docs/figures/component-order.svg)
+
+### Even-odd order
+
+`EvenOddLayout` groups sites by the parity of their global coordinates
+before applying the inner layout to each half. Here, sites 1 and 3 have
+even `x + y`, so they share the first two-site block. The odd half starts
+a new block at site 2.
+
+![The checkerboard becomes two groups of sites, 1 3 6 8 and 2 4 5 7. The first split-complex block contains sites 1 and 3.](docs/figures/even-odd.svg)
+
+### GPU memory access
+
+Return to lexicographic site order. Suppose four neighboring GPU threads
+each read the real part of A at one of sites 1–4. We use a block width
+of four here so all four reads fit in one split-complex block. The arrows
+show the requested scalars in the first 128 bytes of each array.
+
+![Threads T0 through T3 read real parts at byte offsets 0, 32, 64, 96 in standard order, 0, 16, 32, 48 in site-first order, and 0, 8, 16, 24 in split-complex order.](docs/figures/gpu-access.svg)
+
+In this example a site occupies 32 bytes, a complex value 16 bytes and a
+real scalar 8 bytes. With `SplitComplexLayout{32}()`, the same pattern
+extends to 32 consecutive real parts within a block. Actual memory
+transactions and throughput depend on the kernel and hardware. See the
+[Wilson benchmarks](#wilson-benchmarks) for measured timings.
 
 ## Version comparison
 

@@ -92,23 +92,41 @@ end
     end
 end
 
+@testset "packed four-dimensional halos" begin
+    dims = (3,4,2,4)
+    grid = (1,1,1,1)
+    input = reshape(ComplexF32.(1:12prod(dims)),3,4,dims...)
+    kw = (; nw=2, phases=(-1,0,1,-1), comm0=SerialCommunicator(), device_mapping=:current)
+    ref = LatticeMatrix(input,4,grid; kw...)
+    for layout in (EvenOddLayout(parity_ndims=3),SiteFirstLayout(),BlockedLayout{32}())
+        f = LatticeMatrix(input,4,grid; kw...,layout)
+        @test Array(f.A) == Array(ref.A)
+    end
+end
+
 @testset "Wilson in general layouts" begin
     n = test_comm_size()
     grid = (1,1,1,n)
     dims = (4,2,2,3n)
     data(m) = reshape(complex.(sin.(1:3m*prod(dims)),cos.(1:3m*prod(dims))),3,m,dims...)
-    function apply(layout)
+    function apply(layout, link_layout=layout)
         f = LatticeMatrix(data(4),4,grid; layout,phases=(1,1,1,-1))
-        U = LatticeMatrix(data(3),4,grid; layout)
-        D = WilsonDiracOperator4D([U,U,U,U],0.08)
+        links = [LatticeMatrix(d .* data(3),4,grid; layout=link_layout) for d in 1:4]
+        D = WilsonDiracOperator4D(links,0.08)
+        H = WilsonDiracOperator4D_Donly(links)
         g = similar(f)
-        mul!(g,D,f)
-        @test !any(isnan,g)
-        return gather_and_bcast_matrix(g)
+        return map((D,D',H,H')) do op
+            mul!(g,op,f)
+            @test !any(isnan,g)
+            gather_and_bcast_matrix(g)
+        end
     end
     ref = apply(nothing)
-    @test apply(StandardLayout()) ≈ ref
-    @test apply(EvenOddLayout()) ≈ ref
+    for layout in (StandardLayout(),EvenOddLayout(),SiteFirstLayout(),BlockedLayout{8}())
+        @test all(isapprox.(apply(layout),ref))
+    end
+    @test all(isapprox.(apply(nothing,EvenOddLayout()),ref))
+    @test all(isapprox.(apply(SiteFirstLayout(),nothing),ref))
 end
 
 @testset "staggered and domain-wall operators" begin

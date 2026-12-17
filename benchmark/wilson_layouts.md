@@ -1,9 +1,11 @@
 # Wilson D across storage layouts
 
+See the [follow-up measurements after address reuse](wilson_address.md).
+
 The original layout and the explicit general standard layout were fastest
 on both backends. Every candidate produced the same logical Wilson output
 as its backend's original field at both sizes. The maximum absolute difference
-was zero. This comparison covers the current implementation at e67a2a1.
+was zero. This comparison covers the implementation at e67a2a1.
 
 ## Spinors and gauge links in the same layout
 

@@ -231,11 +231,77 @@ end
     )
 end
 
+# mu=0 denotes the center. In a nearest-neighbor hop only axis mu can
+# leave the core. All packed layouts use contiguous components in ghosts.
+@inline function _wilson_address(a::_LayoutArray{T,6,PN,W}, indices,
+                                 ::Val{NC}, ::Val{MU}) where {T,PN,W,NC,MU}
+    x = ntuple(d -> indices[d] - W, Val(4))
+    if MU != 0 && !(1 <= x[MU] <= PN[MU])
+        return _SiteAddress(NC * _halo_site(x, PN, W), 1)
+    end
+    return _core_address(a, x, NC)
+end
+
+# Keep the spin projection and reconstruction formulas shared with the
+# native array path. A site already includes its spatial coordinates.
+struct _WilsonSpinorSite{A}
+    data::A
+    address::_SiteAddress
+end
+
+@inline _spinor_index(addr, color, spin) =
+    addr.offset + 1 + (color-1 + 3*(spin-1))*addr.stride
+
+@inline function Base.getindex(s::_WilsonSpinorSite, color, spin)
+    j = _spinor_index(s.address, color, spin)
+    return @inbounds s.data[j]
+end
+@inline function Base.setindex!(s::_WilsonSpinorSite, value, color, spin)
+    j = _spinor_index(s.address, color, spin)
+    @inbounds s.data[j] = value
+    return s
+end
+
+@inline _wilson_source(psi, x, mu) = (psi, x)
+@inline _wilson_source(psi::_StridedPacked4D, x, mu) =
+    (_WilsonSpinorSite(psi.data, _wilson_address(psi, x, Val(12), mu)), ())
+
+# Forward links in all four directions belong to the center site. When
+# their layout is shared, compute the address once for the entire stencil.
+@inline _wilson_center(U1, U2, U3, U4, x) = x
+@inline _wilson_center(U1::A, U2::A, U3::A, U4::A, x) where {A<:_StridedPacked4D} =
+    _wilson_address(U1, x, Val(9), Val(0))
+
+@inline _wilson_link(U::_StridedPacked4D, addr::_SiteAddress, mu) = (U.data, addr)
+@inline _wilson_link(U, x, mu) = (U, @inbounds(LinearIndices(U)[1,1,x...] - 1))
+@inline _wilson_link(U::_StridedPacked4D, x, mu) =
+    (U.data, _wilson_address(U, x, Val(9), mu))
+
+@inline function _wilson_link_row3(U, addr::_SiteAddress, row, ::Val{ADJOINT}) where ADJOINT
+    step = addr.stride
+    @inbounds if ADJOINT
+        j = addr.offset + 1 + 3*(row-1)*step
+        return conj(U[j]), conj(U[j+step]), conj(U[j+2step])
+    else
+        j = addr.offset + 1 + (row-1)*step
+        return U[j], U[j+3step], U[j+6step]
+    end
+end
+
+@inline function _write_wilson_result3!(
+    C::A, psi::A, indices, hopping, coefficient, copy_input::Val,
+) where {A<:_StridedPacked4D}
+    addr = _wilson_address(psi, indices, Val(12), Val(0))
+    _write_wilson_result3!(_WilsonSpinorSite(C.data, addr),
+        _WilsonSpinorSite(psi.data, addr), (), hopping, coefficient, copy_input)
+end
+
 @inline function _wilson_half_matvec3(U, ψdata, link_indices, source_indices, pm, mu, adj)
+    ψdata, source_indices = _wilson_source(ψdata, source_indices, mu)
     h11, h12 = _wilson_half_project3(ψdata, 1, source_indices, pm, mu)
     h21, h22 = _wilson_half_project3(ψdata, 2, source_indices, pm, mu)
     h31, h32 = _wilson_half_project3(ψdata, 3, source_indices, pm, mu)
-    offset = @inbounds LinearIndices(U)[1, 1, link_indices...] - 1
+    U, offset = _wilson_link(U, link_indices, mu)
     if eltype(U) === ComplexF64 && h11 isa ComplexF64
         a, b, c = _wilson_pair_matvec3(U, offset, adj,
             _wilson_spin_pair(h11, h12), _wilson_spin_pair(h21, h22),
@@ -300,7 +366,8 @@ end
 @inline function _wilson_hopping_accumulator3(
     U1, U2, U3, U4, ψdata, indices, ::Val{FORWARD_PM},
 ) where FORWARD_PM
-    zero_value = zero(@inbounds ψdata[1, 1, indices...])
+    center = _wilson_center(U1, U2, U3, U4, indices)
+    zero_value = zero(eltype(ψdata))
     accumulator = (
         zero_value, zero_value, zero_value, zero_value,
         zero_value, zero_value, zero_value, zero_value,
@@ -313,7 +380,7 @@ end
     indices_m = shiftindices(indices, shift_1m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U1, ψdata, indices, indices_p, forward_pm, Val(1)),
+            U1, ψdata, center, indices_p, forward_pm, Val(1)),
         forward_pm, Val(1))
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -324,7 +391,7 @@ end
     indices_m = shiftindices(indices, shift_2m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U2, ψdata, indices, indices_p, forward_pm, Val(2)),
+            U2, ψdata, center, indices_p, forward_pm, Val(2)),
         forward_pm, Val(2))
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -335,7 +402,7 @@ end
     indices_m = shiftindices(indices, shift_3m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U3, ψdata, indices, indices_p, forward_pm, Val(3)),
+            U3, ψdata, center, indices_p, forward_pm, Val(3)),
         forward_pm, Val(3))
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -346,7 +413,7 @@ end
     indices_m = shiftindices(indices, shift_4m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U4, ψdata, indices, indices_p, forward_pm, Val(4)),
+            U4, ψdata, center, indices_p, forward_pm, Val(4)),
         forward_pm, Val(4))
     return _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(

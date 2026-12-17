@@ -96,6 +96,26 @@ Base.dataids(a::_LayoutArray) = Base.dataids(a.data)
 Base.fill!(a::_LayoutArray, v) = (fill!(a.data, v); a)
 Base.Array(a::_LayoutArray) = copyto!(Array{eltype(a)}(undef, size(a)), _rewrap(a, Array(a.data)))
 
+# The three built-in packed layouts have a constant component stride within
+# a site. Custom layouts can permute individual elements, so retain their
+# logical getindex/setindex! path.
+const _StridedPacked4D = _LayoutArray{T,6,PN,W,L} where
+    {T,PN,W,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout}}
+
+struct _SiteAddress
+    offset::Int
+    stride::Int
+end
+
+@inline _component_stride(::EvenOddLayout, dims) = 1
+@inline _component_stride(::SiteFirstLayout, dims) = prod(dims)
+@inline _component_stride(::BlockedLayout{B}, dims) where B = B
+
+@inline function _core_address(a::_LayoutArray{T,N,PN}, x, nc) where {T,N,PN}
+    first = layout_index(a.layout, 1, x, PN, a.coords, nc)
+    return _SiteAddress(first - 1, _component_stride(a.layout, PN))
+end
+
 # Number of interior sites preceding a ghost in column-major order. For
 # an exterior coordinate all lower axes are either complete or absent.
 @inline function _halo_site(x, dims, w)
@@ -236,7 +256,39 @@ _uses_full_halo_buffers(::_LayoutArray) = true
     return nothing
 end
 
-function _layout_halo!(f::LatticeMatrix_general{D,T}) where {D,T}
+# On a single rank each ghost has a unique core source. Update faces,
+# edges and corners together, without a synchronization between directions.
+@inline function _packed_local_halo!(i, a::_LayoutArray{T,6,PN,W}, phases,
+                                     indexer, ::Val{NC}) where {T,PN,W,NC}
+    x = delinearize(indexer, i, -W)
+    inside = true
+    factor = one(real(T))
+    @inbounds for d in 1:4
+        outside = !(1 <= x[d] <= PN[d])
+        inside &= !outside
+        factor *= ifelse(outside, real(phases[d]), one(factor))
+    end
+    inside && return nothing
+    source = ntuple(Val(4)) do d
+        j, n = x[d], PN[d]
+        ifelse(j < 1, j+n, ifelse(j > n, j-n, j))
+    end
+    src = _core_address(a, source, NC)
+    dst = NC * _halo_site(x, PN, W)
+    @inbounds for c in 0:NC-1
+        a.data[dst+c+1] = factor * a.data[src.offset+1+c*src.stride]
+    end
+    return nothing
+end
+
+function _layout_halo!(f::LatticeMatrix_general{D,T,A,M,N,W}) where {D,T,A,M,N,W}
+    if A <: _StridedPacked4D && all(isone, f.dims) && all(p -> p in (-1,0,1), f.phases)
+        padded = ntuple(d -> f.PN[d]+2W, Val(4))
+        # Bind the runtime DIndexer type before entering the CPU site loop.
+        kernel = _BoundMutatingKernel(_packed_local_halo!, (f.A, f.phases, DIndexer(padded), Val(M*N)))
+        JACC.parallel_for(JACC.launch_spec(sync=false), prod(padded), kernel)
+        return nothing
+    end
     # Successive full slabs also propagate edges and corners. Apply the
     # phase only at a global wrap, including zero (absorbing) boundaries.
     for d in 1:D

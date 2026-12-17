@@ -1,5 +1,8 @@
 # Wilson hopping from even to odd sites
 
+This report covers the prototype buffers at `14d089b`. See the
+[public layout measurements](composed_layouts.md) for the current benchmark.
+
 The public `wilson_hop!(odd, D, even)` computes `κ H_oe x_e` for the
 convention `D = I − κH`. Reversing the views selects the other direction.
 It writes half the output sites, with no diagonal term. A complete Wilson
@@ -91,8 +94,9 @@ for all direct variants. They do not time the Bridge++ library.
 
 The GPU differences between these two layouts are small compared with the
 cost of changing storage on the CPU. The measurements support keeping
-the direct kernel as the default for the new API. Both block variants
-remain benchmark experiments.
+the direct kernel as the default for the new API. At the time of this run both
+block variants were benchmark experiments. They are now available through
+[`EvenOddLayout`](../README.md#physical-layouts).
 
 ## Method
 
@@ -112,7 +116,7 @@ CUDA.jl 6.6.0. The [summary CSV](wilson_hop_timings.csv) reports P10,
 P90 and median absolute deviation. Small GPU differences can vary with
 load. Input conversion and one-time packing are excluded.
 
-Run [the benchmark](wilson_hop.jl) in the Threads and CUDA environments
+Run the benchmark at `14d089b` in the Threads and CUDA environments
 loading this checkout. Use 120 trials on CUDA.
 
 ```sh

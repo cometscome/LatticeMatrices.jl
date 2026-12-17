@@ -671,7 +671,7 @@ function allsum(ls::TL) where {D,T,AT,NC1,NC2,TL<:LatticeMatrix{D,T,AT,NC1,NC2}}
     indices = ntuple(i -> (i == 1 || i == 2) ? Colon() : (ls.nw+1):(ls.nw+NN[i-2]), D + 2)
     # sum all elements in the local array
     local_sum = if ls.A isa _LayoutArray
-        sum(view(vec(layout_storage(ls)), 1:NC1*NC2*prod(ls.PN)))
+        _packed_sum(ls.A.data,NC1*NC2*prod(ls.PN))
     else
         sum(ls.A[indices...])
     end

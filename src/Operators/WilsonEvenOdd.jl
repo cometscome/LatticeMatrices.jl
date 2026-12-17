@@ -5,6 +5,47 @@ end
 @inline _wilson_link(u::_ParityLinks, site, mu) = (u.data, 9site)
 @inline _parity_spinor(a, site) = _WilsonSpinorSite(a, _SiteAddress(12site, 1))
 
+# The site number already includes the parity offset. Use the field's
+# own block width for each spinor and link, including mixed layouts.
+@inline _hop_data(f) = layout_storage(f)
+@inline function _hop_data(f::LatticeMatrix_general{D,T,A,M,N,W,I,L}) where
+        {D,T,A,M,N,W,I,L<:EvenOddLayout}
+    _inner_layout(f.layout) isa StandardLayout && return layout_storage(f)
+    return _hop_slots(_parity_slots(f.A,Val(M*N)))
+end
+
+# The direct kernel only reads the core. Resolve the split scalar offsets
+# once per site, without checking the halo boundary on every component.
+struct _SplitCore{B,A}
+    values::A
+end
+function Adapt.adapt_structure(to, a::_SplitCore{B}) where B
+    values = Adapt.adapt(to,a.values)
+    return _SplitCore{B,typeof(values)}(values)
+end
+@inline Base.eltype(a::_SplitCore) = Complex{eltype(a.values)}
+@inline function Base.getindex(a::_SplitCore{B},j) where B
+    @inbounds return complex(a.values[j],a.values[j+B])
+end
+@inline function Base.setindex!(a::_SplitCore{B},v,j) where B
+    @inbounds a.values[j] = real(v)
+    @inbounds a.values[j+B] = imag(v)
+    return a
+end
+@inline _hop_slots(a) = a
+@inline function _hop_slots(a::_ParitySlots{B,NC,<:_SplitBuffer}) where {B,NC}
+    raw = a.data.values
+    core = _SplitCore{B,typeof(raw)}(raw)
+    return _ParitySlots{B,NC,typeof(core)}(core)
+end
+@inline _hop_address(::_ParitySlots{B,NC,<:_SplitCore},site) where {B,NC} =
+    _SiteAddress(_block_offset(site,2NC,B),2B)
+@inline _hop_address(::_ParitySlots{B,NC},site) where {B,NC} =
+    _SiteAddress(_block_offset(site,NC,B),B)
+@inline _parity_spinor(a::_ParitySlots,site) = _WilsonSpinorSite(a.data,_hop_address(a,site))
+@inline _wilson_link(u::_ParityLinks{<:_ParitySlots},site,mu) =
+    (u.data.data,_hop_address(u.data,site))
+
 @inline function _parity_term(acc, u, psi, link, src, phase, pm, mu, adj)
     h = _wilson_half_matvec3(_ParityLinks(u), _parity_spinor(psi, src),
                              link, (), pm, mu, adj)
@@ -84,8 +125,8 @@ function _parity_face!(i, a::_LayoutArray{T,6,PN,W}, lo, hi, indexer, odd,
     if MODE !== :unpack
         l = _parity_face_site(face,1,odd,d,k)
         r = _parity_face_site(face,n,odd,d,k)
-        src_lo = _core_address(a,l,12).offset
-        src_hi = _core_address(a,r,12).offset
+        src_lo = _core_address(a,l,12)
+        src_hi = _core_address(a,r,12)
     end
     if MODE !== :pack
         l = _parity_face_site(face,0,odd,d,k)
@@ -95,14 +136,14 @@ function _parity_face!(i, a::_LayoutArray{T,6,PN,W}, lo, hi, indexer, odd,
     end
     @inbounds for c in 1:12
         if MODE === :pack
-            lo[j+c] = a.data[src_lo+c]
-            hi[j+c] = a.data[src_hi+c]
+            lo[j+c] = a.data[src_lo.offset+1+(c-1)*src_lo.stride]
+            hi[j+c] = a.data[src_hi.offset+1+(c-1)*src_hi.stride]
         elseif MODE === :unpack
             a.data[dst_lo+c] = left * lo[j+c]
             a.data[dst_hi+c] = right * hi[j+c]
         else
-            a.data[dst_lo+c] = left * a.data[src_hi+c]
-            a.data[dst_hi+c] = right * a.data[src_lo+c]
+            a.data[dst_lo+c] = left * a.data[src_hi.offset+1+(c-1)*src_hi.stride]
+            a.data[dst_hi+c] = right * a.data[src_lo.offset+1+(c-1)*src_lo.stride]
         end
     end
     return nothing
@@ -194,9 +235,9 @@ function wilson_hop!(dst::EvenOddParityView{E}, D::WilsonDiracOperator4D,
     n = prod(x.PN) ÷ 2
     spec = JACC.launch_spec(sync=false)
     if direct
-        kernel = _BoundMutatingKernel(_parity_hop_kernel!, (layout_storage(y),
-            layout_storage(U[1]),layout_storage(U[2]),layout_storage(U[3]),layout_storage(U[4]),
-            layout_storage(x), D.κ, _hop_boundary(real.(Tuple(x.phases))), dims, Val(!E), Val(packed), Val(x.nw)))
+        kernel = _BoundMutatingKernel(_parity_hop_kernel!, (_hop_data(y),
+            _hop_data(U[1]),_hop_data(U[2]),_hop_data(U[3]),_hop_data(U[4]),
+            _hop_data(x), D.κ, _hop_boundary(real.(Tuple(x.phases))), dims, Val(!E), Val(packed), Val(x.nw)))
     else
         x.nw > 0 || throw(ArgumentError("this Wilson hopping configuration needs a halo"))
         foreach(ensure_halo!, U)

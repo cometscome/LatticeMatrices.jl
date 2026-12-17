@@ -334,6 +334,18 @@ It leaves the destination's boundary phases in effect and invalidates its
 halo. `lattice_layout(x)` returns the policy. The standard policy hands the
 same padded backend arrays and indexers to the existing kernels.
 
+Choose the checkerboard order and the order of components within it
+independently. Each choice is part of the concrete Julia type.
+
+```julia
+blocked = EvenOddLayout(BlockedLayout{32}())
+split = EvenOddLayout(SplitComplexLayout{32}())
+psi = LatticeMatrix(3,4,4,dims,grid; layout=blocked)
+chi = LatticeMatrix(3,4,4,dims,grid; layout=split)
+reorder!(psi, z)
+reorder!(chi, psi)
+```
+
 For packed layouts, `x.A` exposes the original logical padded axes to kernels.
 `Array(x.A)` returns a logical host copy. Use `vec(layout_storage(x))` to
 access the native physical order. With local volume `V = prod(x.PN)` and
@@ -346,15 +358,33 @@ or `substitute!` for bulk transfers on accelerators.
 |---|---|
 | `EvenOddLayout()` | Component, compressed site, global parity (even first) |
 | `SiteFirstLayout()` | Site, component |
-| `BlockedLayout{B}()` | Lane within block, component, block. B must divide V |
+| `BlockedLayout{B}()` | Lane within block, component, block |
+| `SplitComplexLayout{B}()` | Lane, real or imaginary part, component, block |
+| `EvenOddLayout(inner)` | Order specified by `inner` within each contiguous half, even first |
+
+The inner layout can be `StandardLayout()` (the default), `SiteFirstLayout()`,
+`BlockedLayout{B}()` or `SplitComplexLayout{B}()`. Block width B must be a
+positive divisor of the local volume V for a standalone layout, or of
+V/2 for an even-odd layout. There is no padding between blocks.
+
+Split storage requires an isbits complex element type. Each component of
+a block stores B consecutive real parts followed by B imaginary parts.
+The underlying complex allocation has the same size as for other layouts.
+Inspect scalar entries through `reinterpret(real(eltype(chi.A)), vec(layout_storage(chi)))`.
+Ghost cells retain interleaved real and imaginary parts. Use `chi.A` for
+logical complex values. See the [layout measurements](benchmark/composed_layouts.md)
+for both full Wilson and parity-restricted kernels.
 
 Parity uses one-based global coordinates. The first even local extent among
 the selected dimensions is compressed by two. At least one such extent is
 required. `EvenOddLayout(parity_ndims=4)` excludes the fifth coordinate from
-the parity sum for domain-wall fields. `evenodd_view(x, true)` and
+the parity sum for domain-wall fields. This also works with
+`EvenOddLayout(BlockedLayout{8}(); parity_ndims=4)`.
+`evenodd_view(x, true)` and
 `evenodd_view(x, false)` support `axpby!`, `dot` and `clear_matrix!` on a
-single contiguous half. Storage order alone does not apply a Schur
-preconditioner. Packed fields exchange full faces through native MPI buffers.
+single contiguous half. The two operands of a parity dot product or
+`axpby!` can use different inner layouts. Use matching parity definitions
+and geometry. The layout leaves the choice of preconditioner to the solver.
 
 For three-color Wilson fermions, use opposite parity views to compute
 the positive hopping term in `D = I - κH`. For example, given a Wilson
@@ -373,7 +403,7 @@ when the input halo is stale. The halo path requires `nw ≥ 1`. It updates
 one parity on the inner faces where compact communication buffers and
 even face areas permit it. Other cases use the regular halo exchange.
 A partial update leaves the full halo marked dirty. See the
-[CPU and GPU comparisons](benchmark/wilson_hop.md).
+[CPU and GPU comparisons](benchmark/composed_layouts.md).
 
 To define a custom core permutation, subtype `AbstractLatticeLayout` with an
 isbits type and implement `LatticeMatrices.layout_index`. The mapping must be

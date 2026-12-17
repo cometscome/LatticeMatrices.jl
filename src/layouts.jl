@@ -1,4 +1,4 @@
-export AbstractLatticeLayout, StandardLayout, EvenOddLayout, SiteFirstLayout, BlockedLayout
+export AbstractLatticeLayout, StandardLayout, EvenOddLayout, SiteFirstLayout, BlockedLayout, SplitComplexLayout
 export LatticeMatrix_general, lattice_layout, layout_index, layout_storage, reorder!
 export evenodd_view, evenodd_site_range
 
@@ -6,13 +6,29 @@ export evenodd_view, evenodd_site_range
 abstract type AbstractLatticeLayout end
 """Use the original padded column-major array and native kernels."""
 struct StandardLayout <: AbstractLatticeLayout end
-"""Store global even sites before odd sites. Optionally specify parity_ndims=4 for 5D."""
-struct EvenOddLayout{P} <: AbstractLatticeLayout end
-EvenOddLayout(; parity_ndims=nothing) = EvenOddLayout{parity_ndims}()
 """Store all sites of each matrix component consecutively."""
 struct SiteFirstLayout <: AbstractLatticeLayout end
 """Interleave blocks of B consecutive sites across matrix components."""
 struct BlockedLayout{B} <: AbstractLatticeLayout end
+
+"""Group B sites per component, storing B real parts followed by B imaginary parts."""
+struct SplitComplexLayout{B} <: AbstractLatticeLayout end
+
+const _InnerLayout = Union{StandardLayout,SiteFirstLayout,BlockedLayout,SplitComplexLayout}
+
+"""
+    EvenOddLayout(inner=StandardLayout(); parity_ndims=nothing)
+
+Place global even sites first. Apply the inner layout independently to each
+half. A block must fit evenly into a half. Use parity_ndims=4 for 5D fields
+whose parity excludes the fifth dimension.
+"""
+struct EvenOddLayout{P,L<:_InnerLayout} <: AbstractLatticeLayout end
+EvenOddLayout(inner::_InnerLayout=StandardLayout(); parity_ndims=nothing) =
+    EvenOddLayout{parity_ndims,typeof(inner)}()
+EvenOddLayout{P}() where P = EvenOddLayout(; parity_ndims=P)
+@inline _inner_layout(::EvenOddLayout{P,L}) where {P,L} = L()
+@inline _inner_layout(l) = l
 
 @inline function _site_number(x, dims)
     i = 0
@@ -22,20 +38,32 @@ struct BlockedLayout{B} <: AbstractLatticeLayout end
     return i
 end
 
+@inline _block_width(::StandardLayout, volume) = 1
+@inline _block_width(::SiteFirstLayout, volume) = volume
+@inline _block_width(::Union{BlockedLayout{B},SplitComplexLayout{B}}, volume) where B = B
+
+# Site is zero-based. Each block groups B consecutive sites per component.
+@inline function _block_offset(site, nc, b)
+    block, lane = divrem(site, b)
+    return block*nc*b + lane
+end
+@inline function _component_slot(site, c, nc, b)
+    return _block_offset(site,nc,b) + (c-1)*b + 1
+end
+
 """
     layout_index(layout, component, x, dims, coords, ncomponents)
 
-Return the one-based linear storage index of a core element. The component
+Return the one-based component slot of a core element. Split-complex
+storage maps each slot to two scalar addresses. The component
 and local coordinates are one-based, MPI Cartesian coordinates are zero-based.
 Custom isbits layouts must implement a bijection onto 1:prod(dims)*ncomponents.
 The halo is separate from this range and managed by LatticeMatrices.
 """
-@inline layout_index(::SiteFirstLayout, c, x, dims, coords, nc) =
-    _site_number(x, dims) + 1 + (c-1)*prod(dims)
-
-@inline function layout_index(::BlockedLayout{B}, c, x, dims, coords, nc) where B
-    block, lane = divrem(_site_number(x, dims), B)
-    return (block*nc + c-1)*B + lane + 1
+@inline layout_index(::SiteFirstLayout,c,x,dims,coords,nc) =
+    _site_number(x,dims) + 1 + (c-1)*prod(dims)
+@inline function layout_index(l::_InnerLayout, c, x, dims, coords, nc)
+    return _component_slot(_site_number(x,dims), c, nc, _block_width(l,prod(dims)))
 end
 
 @inline _parity_dims(::EvenOddLayout{nothing}, dims) = length(dims)
@@ -54,7 +82,8 @@ end
         stride *= halve ? dims[d] ÷ 2 : dims[d]
         compressed |= halve
     end
-    return c + nc * (site + (parity & 1)*stride)
+    b = _block_width(_inner_layout(layout),stride)
+    return (parity & 1)*stride*nc + _component_slot(site,c,nc,b)
 end
 
 _validate_layout(::AbstractLatticeLayout, dims) = nothing
@@ -64,11 +93,70 @@ function _validate_layout(layout::EvenOddLayout, dims)
         throw(ArgumentError("invalid number of checkerboard dimensions"))
     any(iseven, dims[1:p]) || throw(ArgumentError(
         "at least one local checkerboard dimension must be even"))
+    _validate_block(_inner_layout(layout),prod(dims)÷2)
 end
-function _validate_layout(::BlockedLayout{B}, dims) where B
-    B isa Int && B > 0 && prod(dims) % B == 0 ||
-        throw(ArgumentError("block size must be positive and divide the local volume"))
+_validate_layout(l::_InnerLayout, dims) = _validate_block(l,prod(dims))
+function _validate_block(l, volume)
+    b = _block_width(l,volume)
+    b isa Int && b > 0 && volume % b == 0 ||
+        throw(ArgumentError("block size must be positive and divide the local site count per group ($volume)"))
 end
+
+# Use a scalar view of the native allocation. Real and imaginary writes
+# hit disjoint scalars even when adjacent lanes run on different threads.
+# Beyond the core, ghosts retain their original interleaved representation.
+struct _SplitBuffer{B,R,N,A<:AbstractArray{R,N}} <: AbstractArray{Complex{R},N}
+    values::A
+    core::Int
+end
+_split_buffer(::Val{B}, a::AbstractArray{R,N}, core) where {B,R,N} =
+    _SplitBuffer{B,R,N,typeof(a)}(a,core)
+_component_buffer(a, layout, core) = a
+function _component_buffer(a, ::SplitComplexLayout{B}, core) where B
+    T = eltype(a)
+    T <: Complex && isbitstype(T) ||
+        throw(ArgumentError("SplitComplexLayout requires an isbits Complex element type"))
+    return _split_buffer(Val(B), reinterpret(real(T),a),core)
+end
+@inline _with_values(a::_SplitBuffer{B}, values) where B = _split_buffer(Val(B),values,a.core)
+Adapt.adapt_structure(to, a::_SplitBuffer) = _with_values(a,Adapt.adapt(to,a.values))
+Base.IndexStyle(::Type{<:_SplitBuffer}) = IndexLinear()
+Base.size(a::_SplitBuffer) = Base.setindex(size(a.values),size(a.values,1)÷2,1)
+Base.dataids(a::_SplitBuffer) = Base.dataids(a.values)
+Base.similar(a::_SplitBuffer) = _with_values(a,similar(a.values))
+Base.copy(a::_SplitBuffer) = _with_values(a,copy(a.values))
+Base.zero(a::_SplitBuffer) = _with_values(a,zero(a.values))
+@inline function _split_indices(a::_SplitBuffer{B}, j) where B
+    if j > a.core
+        return 2j-1, 2j
+    end
+    r = 2j-1 - (j-1)%B
+    return r, r+B
+end
+@inline function Base.getindex(a::_SplitBuffer, j::Int)
+    @boundscheck checkbounds(a,j)
+    r,i = _split_indices(a,j)
+    @inbounds return complex(a.values[r],a.values[i])
+end
+@inline function Base.setindex!(a::_SplitBuffer, v, j::Int)
+    @boundscheck checkbounds(a,j)
+    r,i = _split_indices(a,j)
+    @inbounds a.values[r] = real(v)
+    @inbounds a.values[i] = imag(v)
+    return a
+end
+function Base.fill!(a::_SplitBuffer{B}, v) where B
+    raw = vec(a.values)
+    core = reshape(view(raw,1:2*a.core),B,2,:)
+    fill!(view(core,:,1,:),real(v))
+    fill!(view(core,:,2,:),imag(v))
+    fill!(view(raw,2*a.core+1:2:length(raw)),real(v))
+    fill!(view(raw,2*a.core+2:2:length(raw)),imag(v))
+    return a
+end
+_host_components(a) = Array(a)
+_host_components(a::_SplitBuffer) = _with_values(a,Array(a.values))
+
 
 # Keep the logical axes (including the halo) for existing coordinate kernels.
 # Physical storage consists of the packed core followed by the halo in the
@@ -94,22 +182,21 @@ Base.zero(a::_LayoutArray) = _rewrap(a, zero(a.data))
 Base.copy(a::_LayoutArray) = _rewrap(a, copy(a.data))
 Base.dataids(a::_LayoutArray) = Base.dataids(a.data)
 Base.fill!(a::_LayoutArray, v) = (fill!(a.data, v); a)
-Base.Array(a::_LayoutArray) = copyto!(Array{eltype(a)}(undef, size(a)), _rewrap(a, Array(a.data)))
+Base.Array(a::_LayoutArray) = copyto!(Array{eltype(a)}(undef, size(a)), _rewrap(a, _host_components(a.data)))
 
-# The three built-in packed layouts have a constant component stride within
+# Built-in packed layouts have a constant component stride within
 # a site. Custom layouts can permute individual elements, so retain their
 # logical getindex/setindex! path.
 const _StridedPacked4D = _LayoutArray{T,6,PN,W,L} where
-    {T,PN,W,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout}}
+    {T,PN,W,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout,SplitComplexLayout}}
 
 struct _SiteAddress
     offset::Int
     stride::Int
 end
 
-@inline _component_stride(::EvenOddLayout, dims) = 1
-@inline _component_stride(::SiteFirstLayout, dims) = prod(dims)
-@inline _component_stride(::BlockedLayout{B}, dims) where B = B
+@inline _component_stride(l::EvenOddLayout, dims) = _block_width(_inner_layout(l),prod(dims)÷2)
+@inline _component_stride(l::_InnerLayout, dims) = _block_width(l,prod(dims))
 
 @inline function _core_address(a::_LayoutArray{T,N,PN}, x, nc) where {T,N,PN}
     first = layout_index(a.layout, 1, x, PN, a.coords, nc)
@@ -184,7 +271,8 @@ Base.propertynames(f::LatticeMatrix_general, private::Bool=false) =
 @inline function _with_layout(s::LatticeMatrix_standard{D,T,AT,M,N,W,DI},
                               layout::L) where {D,T,AT,M,N,W,DI,L}
     a = layout isa StandardLayout ? s.A :
-        _layout_array(s.A, layout, s.coords, Val(s.PN), Val(W))
+        _layout_array(_component_buffer(s.A,_inner_layout(layout),M*N*prod(s.PN)),
+                      layout, s.coords, Val(s.PN), Val(W))
     return LatticeMatrix_general{D,T,typeof(a),M,N,W,DI,L,typeof(s)}(s, layout, a)
 end
 
@@ -213,7 +301,9 @@ end
 
 @inline lattice_layout(::LatticeMatrix_standard) = StandardLayout()
 @inline lattice_layout(f::LatticeMatrix_general) = f.layout
-"""Native allocation in physical order. Call mark_halo_dirty! after writing."""
+"""Native allocation in physical order. For split storage inspect
+`reinterpret(real(eltype(f.A)), vec(layout_storage(f)))`. Call
+`mark_halo_dirty!` after writing."""
 @inline layout_storage(f::LatticeMatrix) = f.A
 @inline layout_storage(f::LatticeMatrix_general) = f.storage.A
 Base.similar(f::LatticeMatrix_general) = _with_layout(similar(f.storage), f.layout)
@@ -352,6 +442,31 @@ function _check_parity(a::EvenOddParityView{E}, b::EvenOddParityView{F}) where {
         throw(DimensionMismatch("incompatible checkerboards"))
 end
 
+# Mixed layouts need an identical traversal of the logical checkerboard.
+# Matching layouts can instead iterate the packed component slots directly.
+struct _ParitySlots{B,NC,A}
+    data::A
+end
+@inline _parity_slots(a::_LayoutArray{T,N,PN}, ::Val{NC}) where {T,N,PN,NC} =
+    _ParitySlots{_component_stride(a.layout,PN),NC,typeof(a.data)}(a.data)
+@inline _slot_index(::_ParitySlots{B,NC}, j) where {B,NC} =
+    _component_slot((j-1)÷NC, (j-1)%NC+1, NC, B)
+@inline Base.eltype(a::_ParitySlots) = eltype(a.data)
+@inline Base.getindex(a::_ParitySlots, j) = @inbounds a.data[_slot_index(a,j)]
+@inline function Base.setindex!(a::_ParitySlots, v, j)
+    @inbounds a.data[_slot_index(a,j)] = v
+    return a
+end
+function Adapt.adapt_structure(to, a::_ParitySlots{B,NC}) where {B,NC}
+    data = Adapt.adapt(to,a.data)
+    return _ParitySlots{B,NC,typeof(data)}(data)
+end
+@inline function _parity_operands(x,y)
+    x.layout == y.layout && return (x.A.data, y.A.data)
+    nc = Val(x.NC1*x.NC2)
+    return _parity_slots(x.A,nc), _parity_slots(y.A,nc)
+end
+
 @inline function _packed_axpby!(i, a, x, b, y, offset)
     j = offset+i
     @inbounds y[j] = a*x[j] + b*y[j]
@@ -360,15 +475,16 @@ end
 function LinearAlgebra.axpby!(a::Number, x::EvenOddParityView, b::Number, y::EvenOddParityView)
     _check_parity(x,y)
     n,offset = _parity_span(y)
-    _parallel_for_mutating!(y.field,n,_packed_axpby!,a,layout_storage(x.field),
-        b,layout_storage(y.field),offset)
+    src,dst = _parity_operands(x.field,y.field)
+    _parallel_for_mutating!(y.field,n,_packed_axpby!,a,src,b,dst,offset)
     return y
 end
 @inline _packed_dot(i,x,y,offset) = @inbounds conj(x[offset+i])*y[offset+i]
 function LinearAlgebra.dot(x::EvenOddParityView, y::EvenOddParityView)
     _check_parity(x,y)
     n,offset = _parity_span(y)
-    s = JACC.parallel_reduce(n,_packed_dot,layout_storage(x.field),layout_storage(y.field),
+    src,dst = _parity_operands(x.field,y.field)
+    s = JACC.parallel_reduce(n,_packed_dot,src,dst,
         offset; init=zero(promote_type(eltype(x),eltype(y))),op=+)
     return _allreduce_sum(s,x.field.comm)
 end
@@ -379,7 +495,7 @@ end
 end
 function clear_matrix!(v::EvenOddParityView)
     n,offset = _parity_span(v)
-    _parallel_for_mutating!(v.field,n,_packed_clear!,layout_storage(v.field),offset)
+    _parallel_for_mutating!(v.field,n,_packed_clear!,v.field.A.data,offset)
     return nothing
 end
 
@@ -389,9 +505,15 @@ end
 function LinearAlgebra.axpby!(
     a::Number, x::LatticeMatrix_general{D,T,A,M,N,W,I,L},
     b::Number, y::LatticeMatrix_general{D,T,B,M,N,W,I,L},
-) where {D,T,A,B,M,N,W,I,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout}}
+) where {D,T,A,B,M,N,W,I,L<:Union{EvenOddLayout,SiteFirstLayout,BlockedLayout,SplitComplexLayout}}
     x.coords == y.coords && x.dims == y.dims ||
         throw(DimensionMismatch("incompatible process grids"))
     _parallel_for_mutating!(y, M*N*prod(y.PN), _packed_axpby!,
-        a, layout_storage(x), b, layout_storage(y), 0)
+        a, x.A.data, b, y.A.data, 0)
 end
+
+
+@inline _packed_sum(data,n) = sum(view(vec(data),1:n))
+@inline _packed_value(i,data) = @inbounds data[i]
+_packed_sum(data::_SplitBuffer,n) =
+    JACC.parallel_reduce(n,_packed_value,data; init=zero(eltype(data)),op=+)

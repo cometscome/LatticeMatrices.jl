@@ -21,6 +21,7 @@ using JACC, StaticArrays
 
 include("communication_helpers.jl")
 include("layouts.jl")
+include("composed_layouts.jl")
 include("zero_boundary_phase.jl")
 include("zero_boundary_clover.jl")
 

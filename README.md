@@ -1,6 +1,6 @@
 # LatticeMatrices.jl
 
-Version 1.3.0 (unreleased) adds [configurable layouts and even-odd Wilson hopping](LAYOUTS.md) and [Wilson optimizations for CPU, CUDA and MPI](CHANGES.md#130-unreleased).
+Version 1.3.0 adds [configurable layouts and even-odd Wilson hopping](LAYOUTS.md) and [Wilson optimizations for CPU, CUDA and MPI](CHANGES.md#v130).
 
 [![Build Status](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml?query=branch%3Amain)
 

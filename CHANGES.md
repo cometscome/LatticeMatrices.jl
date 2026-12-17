@@ -4,7 +4,7 @@ This file records the user-visible changes in the stable v1 release line.
 LatticeMatrices follows semantic versioning; releases in the stable v1 series
 preserve the public v1 API.
 
-## 1.3.0 (unreleased)
+## v1.3.0
 
 ### [Physical layouts](LAYOUTS.md)
 

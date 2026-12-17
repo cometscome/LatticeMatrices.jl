@@ -3,7 +3,7 @@
 Both versions use the default spinor and gauge field constructors, without
 a `layout` keyword. The comparison measures the effect of upgrading for
 existing callers. For a full solve with convergence and residual checks,
-see [Wilson conjugate gradient](wilson_cg_versions.md).
+see [Wilson conjugate gradient](wilson_cg_retest.md).
 See [layout choices](../LAYOUTS.md#wilson-benchmarks)
 for separate experiments with alternative storage.
 

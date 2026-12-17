@@ -74,11 +74,17 @@ end
         U = [LatticeMatrix(d .* values(3),4,grid;layout=links) for d in 1:4]
         y = similar(x)
         D = WilsonDiracOperator4D(U,0.08)
+        if layout isa SplitComplexLayout
+            # A stale spinor must refresh the interleaved ghosts of a split core.
+            fill!(view(vec(layout_storage(x)),12prod(x.PN)+1:length(x.A)),ComplexF64(NaN))
+            mark_halo_dirty!(x)
+        end
         mul!(y,D,x)
+        @test !halo_is_dirty(x)
         full = gather_and_bcast_matrix(y)
         mul!(y,D',x)
         adj = gather_and_bcast_matrix(y)
-        if layout === nothing
+        if !(layout isa EvenOddLayout)
             mul!(y,WilsonDiracOperator4D_Donly(U),x)
             return full, adj, (2 * D.κ) .* gather_and_bcast_matrix(y)
         end
@@ -93,7 +99,9 @@ end
     ref = check_wilson(nothing,nothing)
     blocked = EvenOddLayout(BlockedLayout{32}())
     split = EvenOddLayout(SplitComplexLayout{32}())
-    for (x,u) in ((blocked,blocked),(split,split),(split,nothing),(blocked,split))
+    lex = SplitComplexLayout{32}()
+    for (x,u) in ((blocked,blocked),(split,split),(split,nothing),(blocked,split),
+                  (lex,lex),(lex,nothing))
         @test all(isapprox.(check_wilson(x,u),ref))
     end
 end

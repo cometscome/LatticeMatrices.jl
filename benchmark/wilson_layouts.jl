@@ -11,12 +11,22 @@ if GPU
     CUDA.allowscalar(false)
 end
 
-const POLICIES = (
-    ("default", nothing), ("standard", StandardLayout()),
-    ("even_odd", EvenOddLayout()), ("site_first", SiteFirstLayout()),
-    ("blocked_8", BlockedLayout{8}()), ("blocked_32", BlockedLayout{32}()),
-)
-const TRIALS = parse(Int, get(ENV, "WILSON_TRIALS", GPU ? "120" : "18"))
+# --split-complex compares only lexicographic layouts, keeping the earlier
+# six-case suite unchanged when the flag is absent.
+const SPLIT_COMPLEX = "--split-complex" in ARGS
+const POLICIES = if SPLIT_COMPLEX
+    (("default", nothing), ("standard", StandardLayout()),
+     ("site_first", SiteFirstLayout()), ("blocked_32", BlockedLayout{32}()),
+     ("split_32", SplitComplexLayout{32}()))
+else
+    (
+        ("default", nothing), ("standard", StandardLayout()),
+        ("even_odd", EvenOddLayout()), ("site_first", SiteFirstLayout()),
+        ("blocked_8", BlockedLayout{8}()), ("blocked_32", BlockedLayout{32}()),
+    )
+end
+const DEFAULT_TRIALS = GPU ? "120" : (SPLIT_COMPLEX ? "20" : "18")
+const TRIALS = parse(Int, get(ENV, "WILSON_TRIALS", DEFAULT_TRIALS))
 const SPINOR_ONLY = "--spinor-only" in ARGS
 # Compare actual mul! calls with clean, stale spinor and stale spinor + link halos.
 const OPS = if "--with-halo" in ARGS
@@ -123,7 +133,7 @@ function benchmark(n)
     for (i, op) in enumerate(OPS)
         times = Matrix{Float64}(undef, length(cases), TRIALS)
         for trial in 1:TRIALS
-            # Each layout occupies each position once per six rounds.
+            # Each layout occupies each position once per rotation.
             if mod1(trial, length(order)) == 1
                 shuffle!(rng, order)
             end

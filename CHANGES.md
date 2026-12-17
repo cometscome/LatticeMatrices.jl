@@ -6,10 +6,32 @@ preserve the public v1 API.
 
 ## 1.3.0 (unreleased)
 
-- Add opt-in standard, even-odd, site-first, blocked and user-defined layouts
-  through `LatticeMatrix(...; layout=...)`, with `reorder!` and parity views.
-  The default constructor retains its original concrete type.
+### [Physical layouts](README.md#physical-layouts)
 
+- Select `StandardLayout()`, `SiteFirstLayout()`, `BlockedLayout{B}()`,
+  `SplitComplexLayout{B}()` or a custom permutation with the `layout`
+  keyword. Omitting the keyword preserves the original concrete type.
+  `StandardLayout()` uses the same native arrays and kernels.
+- Wrap a built-in layout in `EvenOddLayout` to store each parity separately.
+  Use `parity_ndims=4` to exclude a fifth coordinate from the parity sum.
+  Each block must divide the local volume, or half of it for even-odd storage.
+- Use `reorder!` to copy between layouts, `lattice_layout` to inspect the
+  policy and `layout_storage` to access physical storage. Split-complex
+  blocks group real and imaginary parts in the same allocation and retain
+  interleaved ghost cells. See the [standalone split-complex benchmarks](benchmark/split_complex.md).
+- Apply `dot`, `axpby!` and `clear_matrix!` to one checkerboard with
+  `evenodd_view`. The two operands of a dot product or update may use
+  different component layouts.
+
+### Wilson operators and MPI
+
+- Add `wilson_hop!` for the positive hopping term between opposite parity
+  views. The single-rank kernel can wrap boundary reads directly. The
+  MPI path exchanges one parity of the inner spinor faces where compact
+  buffers and even face areas permit it.
+- Reuse physical site addresses across spin and color components in
+  packed Wilson kernels and local halo updates. Gauge links and spinors
+  can use different layouts.
 - Wilson SU(3) stencils process both projected spin components together in
   the same double-precision JACC kernel across CPU and GPU backends using
   Julia's `VecElement`, `muladd` and `fma`. Each link uses one packed

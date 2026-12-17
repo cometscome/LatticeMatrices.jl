@@ -69,7 +69,7 @@ function LinearAlgebra.mul!(C::TC,
     ψdata = get_matrix(ψ)
     Cdata = get_matrix(C)
 
-    _parallel_for_mutating!(C,
+    _parallel_for_mutating!(C, JACC.launch_spec(sync=false),
         prod(C.PN), kernel_WilsonDiracOperator4D!, Cdata, U1, U2, U3, U4, Dirac.κ, ψdata,
         Val(NC1), Val(nw), C.indexer)
 
@@ -154,6 +154,9 @@ end
     return acc
 end
 
+# Multiplication by i is a signed permutation of real and imaginary parts.
+@inline _wilson_times_i(z) = complex(-imag(z), real(z))
+
 @inline function _wilson_half_project3(ψdata, color, indices,
     ::Val{PM}, ::Val{MU}) where {PM,MU}
 
@@ -164,33 +167,150 @@ end
         ψ4 = ψdata[color, 4, indices...]
     end
     if MU == 1
-        return ψ1 - PM * im * ψ4, ψ2 - PM * im * ψ3
+        return ψ1 - PM * _wilson_times_i(ψ4), ψ2 - PM * _wilson_times_i(ψ3)
     elseif MU == 2
         return ψ1 - PM * ψ4, ψ2 + PM * ψ3
     elseif MU == 3
-        return ψ1 - PM * im * ψ3, ψ2 + PM * im * ψ4
+        return ψ1 - PM * _wilson_times_i(ψ3), ψ2 + PM * _wilson_times_i(ψ4)
     else
         return ψ1 - PM * ψ3, ψ2 - PM * ψ4
     end
 end
 
-@inline function _wilson_half_matvec_forward3(
-    U, ψdata, indices, indices_p, pm, mu,
+# The public Wilson normal operator checks the entire local storage, including
+# ghost cells. Keep this local (no MPI collective) and preserve the NaN check.
+@inline _wilson_nan_at(i, a) = @inbounds isnan(a[i])
+function Base.any(::typeof(isnan), field::LatticeMatrix_standard{4,ComplexF64,AT,3,4,1}) where AT
+    isdefined(JACC, :reducer) || return any(isnan, field.A)
+    return JACC.parallel_reduce(length(field.A), _wilson_nan_at, field.A; op=|, init=false)
+end
+
+# Pack two projected spins as (Re h₁, Im h₁, Re h₂, Im h₂).
+@inline _wilson_spin_pair(x, y) = (
+    VecElement(real(x)), VecElement(imag(x)), VecElement(real(y)), VecElement(imag(y)),
 )
-    h11, h12 = _wilson_half_project3(ψdata, 1, indices_p, pm, mu)
-    h21, h22 = _wilson_half_project3(ψdata, 2, indices_p, pm, mu)
-    h31, h32 = _wilson_half_project3(ψdata, 3, indices_p, pm, mu)
-    @inbounds begin
-        U11 = U[1, 1, indices...]
-        U12 = U[1, 2, indices...]
-        U13 = U[1, 3, indices...]
-        U21 = U[2, 1, indices...]
-        U22 = U[2, 2, indices...]
-        U23 = U[2, 3, indices...]
-        U31 = U[3, 1, indices...]
-        U32 = U[3, 2, indices...]
-        U33 = U[3, 3, indices...]
+
+@inline function _wilson_pair_muladd(u, h, acc)
+    # i*h is a signed shuffle. Allow contraction of the real part, and
+    # fuse the signed imaginary product with the intermediate result.
+    ih = (flipsign(h[2].value, -1.0), h[1].value,
+          flipsign(h[4].value, -1.0), h[3].value)
+    a = ntuple(i -> VecElement(muladd(real(u), h[i].value, acc[i].value)), Val(4))
+    return ntuple(i -> VecElement(fma(imag(u), ih[i], a[i].value)), Val(4))
+end
+
+@inline function _wilson_pair_dot(a, b, c, h1, h2, h3)
+    acc = _wilson_spin_pair(0.0im, 0.0im)
+    acc = _wilson_pair_muladd(a, h1, acc)
+    acc = _wilson_pair_muladd(b, h2, acc)
+    return _wilson_pair_muladd(c, h3, acc)
+end
+
+@inline _wilson_unpack_pair(h) = (complex(h[1].value, h[2].value),
+                                  complex(h[3].value, h[4].value))
+
+# The first two dimensions store a column-major 3×3 link. Read a row of
+# U for a forward hop or a conjugated column for a backward hop.
+@inline function _wilson_link_row3(U, offset, row, ::Val{ADJOINT}) where ADJOINT
+    @inbounds if ADJOINT
+        j = offset + 3 * (row - 1)
+        return conj(U[j + 1]), conj(U[j + 2]), conj(U[j + 3])
+    else
+        j = offset + row
+        return U[j], U[j + 3], U[j + 6]
     end
+end
+
+# Keep the three packed results together until reconstruction. This gives
+# the compiler a vector return and shares the projected spins across rows.
+@noinline function _wilson_pair_matvec3(U, offset, adj, h1, h2, h3)
+    return (
+        _wilson_pair_dot(_wilson_link_row3(U, offset, 1, adj)..., h1, h2, h3),
+        _wilson_pair_dot(_wilson_link_row3(U, offset, 2, adj)..., h1, h2, h3),
+        _wilson_pair_dot(_wilson_link_row3(U, offset, 3, adj)..., h1, h2, h3),
+    )
+end
+
+# mu=0 denotes the center. In a nearest-neighbor hop only axis mu can
+# leave the core. All packed layouts use contiguous components in ghosts.
+@inline function _wilson_address(a::_LayoutArray{T,6,PN,W}, indices,
+                                 ::Val{NC}, ::Val{MU}) where {T,PN,W,NC,MU}
+    x = ntuple(d -> indices[d] - W, Val(4))
+    if MU != 0 && !(1 <= x[MU] <= PN[MU])
+        return _SiteAddress(NC * _halo_site(x, PN, W), 1)
+    end
+    return _core_address(a, x, NC)
+end
+
+# Keep the spin projection and reconstruction formulas shared with the
+# native array path. A site already includes its spatial coordinates.
+struct _WilsonSpinorSite{A}
+    data::A
+    address::_SiteAddress
+end
+
+@inline _spinor_index(addr, color, spin) =
+    addr.offset + 1 + (color-1 + 3*(spin-1))*addr.stride
+
+@inline function Base.getindex(s::_WilsonSpinorSite, color, spin)
+    j = _spinor_index(s.address, color, spin)
+    return @inbounds s.data[j]
+end
+@inline function Base.setindex!(s::_WilsonSpinorSite, value, color, spin)
+    j = _spinor_index(s.address, color, spin)
+    @inbounds s.data[j] = value
+    return s
+end
+
+@inline _wilson_source(psi, x, mu) = (psi, x)
+@inline _wilson_source(psi::_StridedPacked4D, x, mu) =
+    (_WilsonSpinorSite(psi.data, _wilson_address(psi, x, Val(12), mu)), ())
+
+# Forward links in all four directions belong to the center site. When
+# their layout is shared, compute the address once for the entire stencil.
+@inline _wilson_center(U1, U2, U3, U4, x) = x
+@inline _wilson_center(U1::A, U2::A, U3::A, U4::A, x) where {A<:_StridedPacked4D} =
+    _wilson_address(U1, x, Val(9), Val(0))
+
+@inline _wilson_link(U::_StridedPacked4D, addr::_SiteAddress, mu) = (U.data, addr)
+@inline _wilson_link(U, x, mu) = (U, @inbounds(LinearIndices(U)[1,1,x...] - 1))
+@inline _wilson_link(U::_StridedPacked4D, x, mu) =
+    (U.data, _wilson_address(U, x, Val(9), mu))
+
+@inline function _wilson_link_row3(U, addr::_SiteAddress, row, ::Val{ADJOINT}) where ADJOINT
+    step = addr.stride
+    @inbounds if ADJOINT
+        j = addr.offset + 1 + 3*(row-1)*step
+        return conj(U[j]), conj(U[j+step]), conj(U[j+2step])
+    else
+        j = addr.offset + 1 + (row-1)*step
+        return U[j], U[j+3step], U[j+6step]
+    end
+end
+
+@inline function _write_wilson_result3!(
+    C::A, psi::A, indices, hopping, coefficient, copy_input::Val,
+) where {A<:_StridedPacked4D}
+    addr = _wilson_address(psi, indices, Val(12), Val(0))
+    _write_wilson_result3!(_WilsonSpinorSite(C.data, addr),
+        _WilsonSpinorSite(psi.data, addr), (), hopping, coefficient, copy_input)
+end
+
+@inline function _wilson_half_matvec3(U, ψdata, link_indices, source_indices, pm, mu, adj)
+    ψdata, source_indices = _wilson_source(ψdata, source_indices, mu)
+    h11, h12 = _wilson_half_project3(ψdata, 1, source_indices, pm, mu)
+    h21, h22 = _wilson_half_project3(ψdata, 2, source_indices, pm, mu)
+    h31, h32 = _wilson_half_project3(ψdata, 3, source_indices, pm, mu)
+    U, offset = _wilson_link(U, link_indices, mu)
+    if eltype(U) === ComplexF64 && h11 isa ComplexF64
+        a, b, c = _wilson_pair_matvec3(U, offset, adj,
+            _wilson_spin_pair(h11, h12), _wilson_spin_pair(h21, h22),
+            _wilson_spin_pair(h31, h32))
+        return (_wilson_unpack_pair(a)..., _wilson_unpack_pair(b)..., _wilson_unpack_pair(c)...)
+    end
+    U11, U12, U13 = _wilson_link_row3(U, offset, 1, adj)
+    U21, U22, U23 = _wilson_link_row3(U, offset, 2, adj)
+    U31, U32, U33 = _wilson_link_row3(U, offset, 3, adj)
     return (
         muladdmulti(U11, h11, U12, h21, U13, h31),
         muladdmulti(U11, h12, U12, h22, U13, h32),
@@ -201,31 +321,12 @@ end
     )
 end
 
-@inline function _wilson_half_matvec_backward3(
-    U, ψdata, indices_m, pm, mu,
-)
-    h11, h12 = _wilson_half_project3(ψdata, 1, indices_m, pm, mu)
-    h21, h22 = _wilson_half_project3(ψdata, 2, indices_m, pm, mu)
-    h31, h32 = _wilson_half_project3(ψdata, 3, indices_m, pm, mu)
-    @inbounds begin
-        U11 = conj(U[1, 1, indices_m...])
-        U12 = conj(U[2, 1, indices_m...])
-        U13 = conj(U[3, 1, indices_m...])
-        U21 = conj(U[1, 2, indices_m...])
-        U22 = conj(U[2, 2, indices_m...])
-        U23 = conj(U[3, 2, indices_m...])
-        U31 = conj(U[1, 3, indices_m...])
-        U32 = conj(U[2, 3, indices_m...])
-        U33 = conj(U[3, 3, indices_m...])
-    end
-    return (
-        muladdmulti(U11, h11, U12, h21, U13, h31),
-        muladdmulti(U11, h12, U12, h22, U13, h32),
-        muladdmulti(U21, h11, U22, h21, U23, h31),
-        muladdmulti(U21, h12, U22, h22, U23, h32),
-        muladdmulti(U31, h11, U32, h21, U33, h31),
-        muladdmulti(U31, h12, U32, h22, U33, h32),
-    )
+@inline function _wilson_half_matvec_forward3(U, ψdata, indices, indices_p, pm, mu)
+    return _wilson_half_matvec3(U, ψdata, indices, indices_p, pm, mu, Val(false))
+end
+
+@inline function _wilson_half_matvec_backward3(U, ψdata, indices_m, pm, mu)
+    return _wilson_half_matvec3(U, ψdata, indices_m, indices_m, pm, mu, Val(true))
 end
 
 @inline function _wilson_reconstruct_add3(
@@ -237,9 +338,9 @@ end
     h11, h12, h21, h22, h31, h32 = halfspinor
     if MU == 1
         return (
-            c11 + h11, c12 + h12, c13 + PM * im * h12, c14 + PM * im * h11,
-            c21 + h21, c22 + h22, c23 + PM * im * h22, c24 + PM * im * h21,
-            c31 + h31, c32 + h32, c33 + PM * im * h32, c34 + PM * im * h31,
+            c11 + h11, c12 + h12, c13 + PM * _wilson_times_i(h12), c14 + PM * _wilson_times_i(h11),
+            c21 + h21, c22 + h22, c23 + PM * _wilson_times_i(h22), c24 + PM * _wilson_times_i(h21),
+            c31 + h31, c32 + h32, c33 + PM * _wilson_times_i(h32), c34 + PM * _wilson_times_i(h31),
         )
     elseif MU == 2
         return (
@@ -249,9 +350,9 @@ end
         )
     elseif MU == 3
         return (
-            c11 + h11, c12 + h12, c13 + PM * im * h11, c14 - PM * im * h12,
-            c21 + h21, c22 + h22, c23 + PM * im * h21, c24 - PM * im * h22,
-            c31 + h31, c32 + h32, c33 + PM * im * h31, c34 - PM * im * h32,
+            c11 + h11, c12 + h12, c13 + PM * _wilson_times_i(h11), c14 - PM * _wilson_times_i(h12),
+            c21 + h21, c22 + h22, c23 + PM * _wilson_times_i(h21), c24 - PM * _wilson_times_i(h22),
+            c31 + h31, c32 + h32, c33 + PM * _wilson_times_i(h31), c34 - PM * _wilson_times_i(h32),
         )
     else
         return (
@@ -265,7 +366,8 @@ end
 @inline function _wilson_hopping_accumulator3(
     U1, U2, U3, U4, ψdata, indices, ::Val{FORWARD_PM},
 ) where FORWARD_PM
-    zero_value = zero(@inbounds ψdata[1, 1, indices...])
+    center = _wilson_center(U1, U2, U3, U4, indices)
+    zero_value = zero(eltype(ψdata))
     accumulator = (
         zero_value, zero_value, zero_value, zero_value,
         zero_value, zero_value, zero_value, zero_value,
@@ -278,7 +380,7 @@ end
     indices_m = shiftindices(indices, shift_1m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U1, ψdata, indices, indices_p, forward_pm, Val(1)),
+            U1, ψdata, center, indices_p, forward_pm, Val(1)),
         forward_pm, Val(1))
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -289,7 +391,7 @@ end
     indices_m = shiftindices(indices, shift_2m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U2, ψdata, indices, indices_p, forward_pm, Val(2)),
+            U2, ψdata, center, indices_p, forward_pm, Val(2)),
         forward_pm, Val(2))
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -300,7 +402,7 @@ end
     indices_m = shiftindices(indices, shift_3m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U3, ψdata, indices, indices_p, forward_pm, Val(3)),
+            U3, ψdata, center, indices_p, forward_pm, Val(3)),
         forward_pm, Val(3))
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -311,7 +413,7 @@ end
     indices_m = shiftindices(indices, shift_4m)
     accumulator = _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_forward3(
-            U4, ψdata, indices, indices_p, forward_pm, Val(4)),
+            U4, ψdata, center, indices_p, forward_pm, Val(4)),
         forward_pm, Val(4))
     return _wilson_reconstruct_add3(accumulator,
         _wilson_half_matvec_backward3(
@@ -324,29 +426,29 @@ end
 ) where COPY_INPUT
     @inbounds begin
         C[1, 1, indices...] =
-            (COPY_INPUT ? ψdata[1, 1, indices...] : zero(hopping[1])) + coefficient * hopping[1]
+            muladd(coefficient, hopping[1], (COPY_INPUT ? ψdata[1, 1, indices...] : zero(hopping[1])))
         C[1, 2, indices...] =
-            (COPY_INPUT ? ψdata[1, 2, indices...] : zero(hopping[2])) + coefficient * hopping[2]
+            muladd(coefficient, hopping[2], (COPY_INPUT ? ψdata[1, 2, indices...] : zero(hopping[2])))
         C[1, 3, indices...] =
-            (COPY_INPUT ? ψdata[1, 3, indices...] : zero(hopping[3])) + coefficient * hopping[3]
+            muladd(coefficient, hopping[3], (COPY_INPUT ? ψdata[1, 3, indices...] : zero(hopping[3])))
         C[1, 4, indices...] =
-            (COPY_INPUT ? ψdata[1, 4, indices...] : zero(hopping[4])) + coefficient * hopping[4]
+            muladd(coefficient, hopping[4], (COPY_INPUT ? ψdata[1, 4, indices...] : zero(hopping[4])))
         C[2, 1, indices...] =
-            (COPY_INPUT ? ψdata[2, 1, indices...] : zero(hopping[5])) + coefficient * hopping[5]
+            muladd(coefficient, hopping[5], (COPY_INPUT ? ψdata[2, 1, indices...] : zero(hopping[5])))
         C[2, 2, indices...] =
-            (COPY_INPUT ? ψdata[2, 2, indices...] : zero(hopping[6])) + coefficient * hopping[6]
+            muladd(coefficient, hopping[6], (COPY_INPUT ? ψdata[2, 2, indices...] : zero(hopping[6])))
         C[2, 3, indices...] =
-            (COPY_INPUT ? ψdata[2, 3, indices...] : zero(hopping[7])) + coefficient * hopping[7]
+            muladd(coefficient, hopping[7], (COPY_INPUT ? ψdata[2, 3, indices...] : zero(hopping[7])))
         C[2, 4, indices...] =
-            (COPY_INPUT ? ψdata[2, 4, indices...] : zero(hopping[8])) + coefficient * hopping[8]
+            muladd(coefficient, hopping[8], (COPY_INPUT ? ψdata[2, 4, indices...] : zero(hopping[8])))
         C[3, 1, indices...] =
-            (COPY_INPUT ? ψdata[3, 1, indices...] : zero(hopping[9])) + coefficient * hopping[9]
+            muladd(coefficient, hopping[9], (COPY_INPUT ? ψdata[3, 1, indices...] : zero(hopping[9])))
         C[3, 2, indices...] =
-            (COPY_INPUT ? ψdata[3, 2, indices...] : zero(hopping[10])) + coefficient * hopping[10]
+            muladd(coefficient, hopping[10], (COPY_INPUT ? ψdata[3, 2, indices...] : zero(hopping[10])))
         C[3, 3, indices...] =
-            (COPY_INPUT ? ψdata[3, 3, indices...] : zero(hopping[11])) + coefficient * hopping[11]
+            muladd(coefficient, hopping[11], (COPY_INPUT ? ψdata[3, 3, indices...] : zero(hopping[11])))
         C[3, 4, indices...] =
-            (COPY_INPUT ? ψdata[3, 4, indices...] : zero(hopping[12])) + coefficient * hopping[12]
+            muladd(coefficient, hopping[12], (COPY_INPUT ? ψdata[3, 4, indices...] : zero(hopping[12])))
     end
     return nothing
 end
@@ -434,7 +536,7 @@ function LinearAlgebra.mul!(C::TC,
     ψdata = get_matrix(ψ)
     Cdata = get_matrix(C)
 
-    _parallel_for_mutating!(C,
+    _parallel_for_mutating!(C, JACC.launch_spec(sync=false),
         prod(C.PN), kernel_adjoint_WilsonDiracOperator4D!, Cdata, U1, U2, U3, U4, Dirac.parent.κ, ψdata,
         Val(NC1), Val(nw), C.indexer)
 
@@ -830,3 +932,4 @@ function LinearAlgebra.mul!(C::TC, Dirac::Adjoint_WilsonDiracOperator4D_Donly, �
     return _apply_WilsonDiracOperator4D_nowing!(
         C, Dirac.parent.U, ψ, 0.5, false, true)
 end
+include("WilsonProjectedHalo.jl")

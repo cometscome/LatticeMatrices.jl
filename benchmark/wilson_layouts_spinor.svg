@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="680" viewBox="0 0 1100 680" role="img" aria-labelledby="title desc">
+<title id="title">Wilson D on 24⁴ — Input spinor halo update</title>
+<desc id="desc">Median milliseconds for nine spinor layouts with matching or native links. Each panel starts at zero. Shorter bars mean less time.</desc>
+<g font-family="DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1100" height="680" fill="#FFFFFF"/>
+<text x="24" y="36" font-size="23" font-weight="700" fill="#172B43" text-anchor="start">Wilson D   /   24⁴</text>
+<text x="24" y="64" font-size="18" font-weight="400" fill="#172B43" text-anchor="start">Input spinor halo update</text>
+<rect x="711" y="32" width="23" height="13" fill="#14649C"/>
+<text x="743" y="45" font-size="16" font-weight="700" fill="#172B43" text-anchor="start">Matched links</text>
+<rect x="904" y="32" width="23" height="13" fill="#C35B13"/>
+<text x="936" y="45" font-size="16" font-weight="700" fill="#172B43" text-anchor="start">Native links</text>
+<rect x="20" y="84" width="1060" height="1" fill="#CBD5E1"/>
+<text x="24" y="114" font-size="16" font-weight="700" fill="#172B43" text-anchor="start">Spinor layout</text>
+<text x="24" y="160" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">Native</text>
+<text x="24" y="214" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">Standard</text>
+<text x="24" y="268" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">Site-first</text>
+<text x="24" y="322" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">Blocked 32</text>
+<text x="24" y="376" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">Split 32</text>
+<text x="24" y="439" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">Even-odd</text>
+<text x="24" y="493" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">EO + Site-first</text>
+<text x="24" y="547" font-size="16" font-weight="400" fill="#172B43" text-anchor="start">EO + Blocked 32</text>
+<rect x="16" y="570" width="1068" height="52" fill="#EAF3F8"/>
+<text x="24" y="601" font-size="16" font-weight="700" fill="#172B43" text-anchor="start">EO + Split 32</text>
+<rect x="20" y="402" width="1060" height="1" fill="#CBD5E1"/>
+<text x="220" y="114" font-size="16" font-weight="700" fill="#172B43" text-anchor="start">CPU  ·  ms</text>
+<rect x="220" y="128" width="1" height="494" fill="#8395A9"/>
+<text x="220" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">0</text>
+<rect x="302" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="302" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">35</text>
+<rect x="384" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="384" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">70</text>
+<rect x="466" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="466" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">105</text>
+<rect x="548" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="548" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">140</text>
+<rect x="220" y="138" width="113.49" height="14" fill="#14649C"/>
+<text x="339.49" y="150" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">48.44</text>
+<rect x="220" y="158" width="113.21" height="14" fill="#C35B13"/>
+<text x="339.21" y="170" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">48.32</text>
+<rect x="220" y="192" width="113.91" height="14" fill="#14649C"/>
+<text x="339.90999999999997" y="204" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">48.62</text>
+<rect x="220" y="212" width="112.88" height="14" fill="#C35B13"/>
+<text x="338.88" y="224" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">48.18</text>
+<rect x="220" y="246" width="163.42" height="14" fill="#14649C"/>
+<text x="389.41999999999996" y="258" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">69.75</text>
+<rect x="220" y="266" width="127.26" height="14" fill="#C35B13"/>
+<text x="353.26" y="278" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">54.32</text>
+<rect x="220" y="300" width="195.23" height="14" fill="#14649C"/>
+<text x="421.23" y="312" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">83.33</text>
+<rect x="220" y="320" width="140.36" height="14" fill="#C35B13"/>
+<text x="366.36" y="332" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">59.91</text>
+<rect x="220" y="354" width="275.49" height="14" fill="#14649C"/>
+<text x="501.49" y="366" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">117.59</text>
+<rect x="220" y="374" width="184.97" height="14" fill="#C35B13"/>
+<text x="410.97" y="386" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">78.95</text>
+<rect x="220" y="417" width="105.14" height="14" fill="#14649C"/>
+<text x="331.14" y="429" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">44.88</text>
+<rect x="220" y="437" width="100.7" height="14" fill="#C35B13"/>
+<text x="326.7" y="449" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">42.98</text>
+<rect x="220" y="471" width="302.33" height="14" fill="#14649C"/>
+<text x="528.3299999999999" y="483" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">129.04</text>
+<rect x="220" y="491" width="146.15" height="14" fill="#C35B13"/>
+<text x="372.15" y="503" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">62.38</text>
+<rect x="220" y="525" width="211.75" height="14" fill="#14649C"/>
+<text x="437.75" y="537" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">90.38</text>
+<rect x="220" y="545" width="149.48" height="14" fill="#C35B13"/>
+<text x="375.48" y="557" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">63.80</text>
+<rect x="220" y="579" width="309.73" height="14" fill="#14649C"/>
+<text x="535.73" y="591" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">132.20</text>
+<rect x="220" y="599" width="206.8" height="14" fill="#C35B13"/>
+<text x="432.8" y="611" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">88.27</text>
+<text x="668" y="114" font-size="16" font-weight="700" fill="#172B43" text-anchor="start">GPU  ·  ms</text>
+<rect x="668" y="128" width="1" height="494" fill="#8395A9"/>
+<text x="668" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">0.00</text>
+<rect x="750" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="750" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">0.20</text>
+<rect x="832" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="832" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">0.40</text>
+<rect x="914" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="914" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">0.60</text>
+<rect x="996" y="128" width="1" height="494" fill="#DBE3EB"/>
+<text x="996" y="644" font-size="14" font-weight="400" fill="#475D72" text-anchor="middle">0.80</text>
+<rect x="668" y="138" width="245.36" height="14" fill="#14649C"/>
+<text x="919.36" y="150" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.598</text>
+<rect x="668" y="158" width="247.19" height="14" fill="#C35B13"/>
+<text x="921.19" y="170" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.603</text>
+<rect x="668" y="192" width="246.36" height="14" fill="#14649C"/>
+<text x="920.36" y="204" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.601</text>
+<rect x="668" y="212" width="242.67" height="14" fill="#C35B13"/>
+<text x="916.67" y="224" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.592</text>
+<rect x="668" y="246" width="261.21" height="14" fill="#14649C"/>
+<text x="935.21" y="258" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.637</text>
+<rect x="668" y="266" width="254.79" height="14" fill="#C35B13"/>
+<text x="928.79" y="278" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.621</text>
+<rect x="668" y="300" width="264.88" height="14" fill="#14649C"/>
+<text x="938.88" y="312" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.646</text>
+<rect x="668" y="320" width="229.08" height="14" fill="#C35B13"/>
+<text x="903.08" y="332" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.559</text>
+<rect x="668" y="354" width="269.48" height="14" fill="#14649C"/>
+<text x="943.48" y="366" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.657</text>
+<rect x="668" y="374" width="229.8" height="14" fill="#C35B13"/>
+<text x="903.8" y="386" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.560</text>
+<rect x="668" y="417" width="276.29" height="14" fill="#14649C"/>
+<text x="950.29" y="429" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.674</text>
+<rect x="668" y="437" width="252.65" height="14" fill="#C35B13"/>
+<text x="926.65" y="449" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.616</text>
+<rect x="668" y="471" width="258.42" height="14" fill="#14649C"/>
+<text x="932.4200000000001" y="483" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.630</text>
+<rect x="668" y="491" width="241.44" height="14" fill="#C35B13"/>
+<text x="915.44" y="503" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.589</text>
+<rect x="668" y="525" width="259.61" height="14" fill="#14649C"/>
+<text x="933.61" y="537" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.633</text>
+<rect x="668" y="545" width="253.68" height="14" fill="#C35B13"/>
+<text x="927.6800000000001" y="557" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.619</text>
+<rect x="668" y="579" width="246.92" height="14" fill="#14649C"/>
+<text x="920.92" y="591" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.602</text>
+<rect x="668" y="599" width="227.76" height="14" fill="#C35B13"/>
+<text x="901.76" y="611" font-size="14" font-weight="400" fill="#172B43" text-anchor="start">0.556</text>
+<text x="24" y="666" font-size="14" font-weight="400" fill="#475D72" text-anchor="start">Median time per call   ·   Shorter is faster   ·   EO = even-odd   ·   Block width 32</text>
+</g></svg>

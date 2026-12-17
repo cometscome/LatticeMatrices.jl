@@ -124,6 +124,39 @@ function _wilson_halfspin_check_precision(::Type{T}) where T
 end
 
 function wilson_halfspin_tests()
+    @testset "Wilson projected spin pair" begin
+        u = (1.0 - 2im, -3.0 + 4im, 5.0 + 6im)
+        x = (2.0 + 3im, -4.0 + 5im, 1.0 - 6im)
+        y = (-1.0 + 4im, 2.0 - 3im, 6.0 + 5im)
+        h = map(LatticeMatrices._wilson_spin_pair, x, y)
+        pair = LatticeMatrices._wilson_pair_dot(u..., h...)
+        @test LatticeMatrices._wilson_unpack_pair(pair) == (sum(u .* x), sum(u .* y))
+
+        # A nonzero site offset and a nonsymmetric complex link check the
+        # two index orders and conjugation independently for both spins.
+        links = zeros(ComplexF64, 3, 3, 2)
+        links[:, :, 2] .= [u[1] u[2] u[3]; x[1] x[2] x[3]; y[1] y[2] y[3]]
+        for adj in (false, true)
+            rows = LatticeMatrices._wilson_pair_matvec3(links, 9, Val(adj), h...)
+            values = map(LatticeMatrices._wilson_unpack_pair, rows)
+            U = adj ? links[:, :, 2]' : links[:, :, 2]
+            @test map(first, values) == Tuple(U * collect(x))
+            @test map(last, values) == Tuple(U * collect(y))
+        end
+    end
+    @testset "Wilson NaN check includes padded cells and is rank-local" begin
+        n = test_comm_size()
+        field = LatticeMatrix(3, 4, 4, (2n,3,2,2), (n,1,1,1); nw=1)
+        a = ones(ComplexF64, size(field.A))
+        copyto!(field.A, a)
+        @test !any(isnan, field)
+        for j in (1, 513, LinearIndices(a)[1,1,2,2,2,2], length(a))
+            a[j] = test_comm_rank() == 0 ? complex(1.0, NaN) : 1
+            copyto!(field.A, a)
+            @test any(isnan, field) == (test_comm_rank() == 0)
+            a[j] = 1
+        end
+    end
     @testset "NC=3 half-spin Wilson kernels" begin
         _wilson_halfspin_check_precision(ComplexF64)
         _wilson_halfspin_check_precision(ComplexF32)

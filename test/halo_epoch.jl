@@ -149,6 +149,64 @@ function halo_epoch_tests()
         end
     end
 
+    if nprocs == 1
+        @testset "Wilson halo faces, edges and corners" begin
+            for dims in ((3, 5, 2, 7), (1, 2, 1, 3)),
+                phases in ((1, 1, 1, -1), (-1, 1, -1, 0), (1, 1, 1, im))
+                values = reshape(ComplexF64.(1:12prod(dims)), 3, 4, dims...)
+                field = LatticeMatrix(values, 4, (1, 1, 1, 1); nw=1, phases)
+                actual = Array(field.A)
+                # Independent reference: the original dimension-by-dimension exchange.
+                for d in 1:4
+                    LatticeMatrices.exchange_dim_local!(field, d)
+                end
+                @test actual == Array(field.A)
+                @test !halo_is_dirty(field)
+            end
+        end
+    end
+
+    if nprocs > 1
+        @testset "Wilson MPI faces, edges and corners" begin
+            grids = [(1,1,1,nprocs), (1,1,nprocs,1)]
+            if iseven(nprocs) && nprocs >= 4
+                push!(grids, (1,1,2,nprocs÷2))
+            end
+            for grid in grids, phases in ((1,-1,1,-1), (-1,1,0,0), (1,1,-1,-1))
+                dims = (3, 2, 2grid[3], 3grid[4])
+                values = reshape(ComplexF64.(1:12prod(dims)), 3, 4, dims...)
+                field = LatticeMatrix(values, 4, grid; nw=1, phases)
+                actual = Array(field.A)
+                for d in 1:4
+                    LatticeMatrices.exchange_dim!(field, d)
+                end
+                @test actual == Array(field.A)
+                @test !halo_is_dirty(field)
+            end
+        end
+    end
+
+    @testset "Wilson scratch projection agrees with full time exchange" begin
+        grid = (1, 1, 1, nprocs)
+        dims = (3, 2, 2, 2nprocs)
+        data(n) = reshape([sin(i) + im*cos(2i) for i in 1:3*n*prod(dims)], 3, n, dims...)
+        links = [LatticeMatrix(data(3), 4, grid; nw=1) for _ in 1:4]
+        D = WilsonDiracOperator4D(links, 0.08)
+        for bc in ((1,1,1,-1), (-1,1,1,0), (1,1,1,1))
+            x = LatticeMatrix(data(4), 4, grid; nw=1, phases=bc)
+            tmp, expected, actual = similar(x), similar(x), similar(x)
+            mul!(tmp, D, x)
+            mul!(expected, D', tmp)
+            before = Array(x.A)
+            LatticeMatrices.wilson_normal_scratch!(actual, D, x, tmp)
+            ensure_halo!(x)
+            ensure_halo!(expected)
+            ensure_halo!(actual)
+            @test Array(x.A) == before
+            @test Array(actual.A) ≈ Array(expected.A) rtol=1e-13
+        end
+    end
+
     @testset "Wilson operators synchronize dirty halos" begin
         rank = test_comm_rank()
         global_size = (2 * nprocs, 2, 2, 2)

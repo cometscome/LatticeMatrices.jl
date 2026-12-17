@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="375" viewBox="0 0 1100 375" role="img" aria-labelledby="title desc">
+<title id="title">Wilson CG time to convergence by version</title>
+<desc id="desc">Each pair uses the 1.2.11 median as its baseline. Labels show absolute median solve times in milliseconds.</desc>
+<g font-family="DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1100" height="375" fill="#FFFFFF"/>
+<text x="24" y="36" font-size="23" font-weight="700" fill="#172B43">Wilson CG   /   D†D</text>
+<text x="24" y="64" font-size="18" font-weight="400" fill="#172B43">Time to convergence   ·   Native storage</text>
+<rect x="711" y="32" width="23" height="13" fill="#62748C"/>
+<text x="743" y="45" font-size="16" font-weight="700" fill="#172B43">1.2.11</text>
+<rect x="904" y="32" width="23" height="13" fill="#00786E"/>
+<text x="936" y="45" font-size="16" font-weight="700" fill="#172B43">1.3.0 dev</text>
+<rect x="20" y="84" width="1060" height="1" fill="#CBD5E1"/>
+<text x="24" y="114" font-size="16" font-weight="700" fill="#172B43">Backend</text>
+<text x="24" y="164" font-size="16" font-weight="700" fill="#172B43">CPU · 1 thread</text>
+<text x="24" y="226" font-size="16" font-weight="700" fill="#172B43">CPU · 8 threads</text>
+<text x="24" y="288" font-size="16" font-weight="700" fill="#172B43">GPU · CUDA</text>
+<text x="220" y="114" font-size="16" font-weight="700" fill="#172B43">12⁴   ·   ms per solve</text>
+<rect x="220" y="128" width="1" height="186" fill="#DBE3EB"/>
+<text x="220" y="332" font-size="14" font-weight="400" fill="#475D72">0%</text>
+<rect x="372" y="128" width="1" height="186" fill="#DBE3EB"/>
+<text x="372" y="332" font-size="14" font-weight="400" fill="#475D72">50%</text>
+<rect x="524" y="128" width="1" height="186" fill="#DBE3EB"/>
+<text x="524" y="332" font-size="14" font-weight="400" fill="#475D72">100%</text>
+<rect x="220" y="138" width="304.0" height="16" fill="#62748C"/>
+<text x="530.0" y="151" font-size="15" font-weight="400" fill="#172B43">648.16</text>
+<rect x="220" y="160" width="228.88" height="16" fill="#00786E"/>
+<text x="454.88" y="173" font-size="15" font-weight="400" fill="#172B43">488.01</text>
+<rect x="220" y="200" width="304.0" height="16" fill="#62748C"/>
+<text x="530.0" y="213" font-size="15" font-weight="400" fill="#172B43">198.28</text>
+<rect x="220" y="222" width="114.17" height="16" fill="#00786E"/>
+<text x="340.17" y="235" font-size="15" font-weight="400" fill="#172B43">74.47</text>
+<rect x="220" y="262" width="304.0" height="16" fill="#62748C"/>
+<text x="530.0" y="275" font-size="15" font-weight="400" fill="#172B43">21.17</text>
+<rect x="220" y="284" width="328.13" height="16" fill="#00786E"/>
+<text x="554.13" y="297" font-size="15" font-weight="400" fill="#172B43">22.85</text>
+<text x="668" y="114" font-size="16" font-weight="700" fill="#172B43">24⁴   ·   ms per solve</text>
+<rect x="668" y="128" width="1" height="186" fill="#DBE3EB"/>
+<text x="668" y="332" font-size="14" font-weight="400" fill="#475D72">0%</text>
+<rect x="820" y="128" width="1" height="186" fill="#DBE3EB"/>
+<text x="820" y="332" font-size="14" font-weight="400" fill="#475D72">50%</text>
+<rect x="972" y="128" width="1" height="186" fill="#DBE3EB"/>
+<text x="972" y="332" font-size="14" font-weight="400" fill="#475D72">100%</text>
+<rect x="668" y="138" width="304.0" height="16" fill="#62748C"/>
+<text x="978.0" y="151" font-size="15" font-weight="400" fill="#172B43">10171.54</text>
+<rect x="668" y="160" width="233.78" height="16" fill="#00786E"/>
+<text x="907.78" y="173" font-size="15" font-weight="400" fill="#172B43">7821.99</text>
+<rect x="668" y="200" width="304.0" height="16" fill="#62748C"/>
+<text x="978.0" y="213" font-size="15" font-weight="400" fill="#172B43">2613.67</text>
+<rect x="668" y="222" width="201.71" height="16" fill="#00786E"/>
+<text x="875.71" y="235" font-size="15" font-weight="400" fill="#172B43">1734.21</text>
+<rect x="668" y="262" width="304.0" height="16" fill="#62748C"/>
+<text x="978.0" y="275" font-size="15" font-weight="400" fill="#172B43">111.63</text>
+<rect x="668" y="284" width="286.53" height="16" fill="#00786E"/>
+<text x="960.53" y="297" font-size="15" font-weight="400" fill="#172B43">105.21</text>
+<text x="24" y="361" font-size="15" font-weight="400" fill="#475D72">Bar length is relative to 1.2.11 for each backend and size. Shorter is faster.</text>
+</g></svg>

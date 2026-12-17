@@ -4,6 +4,62 @@ This file records the user-visible changes in the stable v1 release line.
 LatticeMatrices follows semantic versioning; releases in the stable v1 series
 preserve the public v1 API.
 
+## v1.3.0
+
+### [Physical layouts](LAYOUTS.md)
+
+- Choose a storage order with the optional `layout` keyword on
+  `LatticeMatrix`. Omitting it keeps the original concrete type.
+  `StandardLayout()` uses the general type with the same padded arrays
+  and kernels. Existing callers need no changes.
+- Select `SiteFirstLayout()`, `BlockedLayout{B}()`, `SplitComplexLayout{B}()`
+  or a [custom permutation](LAYOUTS.md#custom-permutations). Split-complex
+  storage separates real and imaginary parts within each block and keeps
+  interleaved ghost cells.
+- Wrap any built-in component layout in `EvenOddLayout` to store even
+  sites first, followed by odd sites. Use `parity_ndims=4` to exclude the
+  fifth dimension of a domain-wall field. The block width must divide
+  the local volume, or half the local volume for even-odd storage.
+- Use `reorder!` to copy between layouts, `lattice_layout` to inspect the
+  layout and `layout_storage` to access physical storage. `similar` and
+  materialized shifts preserve the layout.
+- Use `evenodd_view` to apply `dot`, `axpby!` and `clear_matrix!` to one
+  parity. The two operands of a dot product or update can use different
+  component layouts.
+
+### Wilson operators and halo exchange
+
+- Add [`wilson_hop!`](LAYOUTS.md#parity-views-and-wilson-hopping) for the
+  positive hopping term between opposite parity views. It writes one
+  output parity and leaves the other untouched. A full Wilson application
+  still computes both parities. Eligible MPI exchanges send only the
+  required parity of the inner spinor faces.
+- Allow different layouts for spinors and gauge links. Reuse site addresses
+  across spin and color components in packed Wilson kernels and local halo
+  updates. Specialize double-precision SU(3) Wilson kernels for
+  [split-complex spinors](benchmark/split_complex.md) in both lexicographic
+  and [even-odd order](benchmark/eo_split.md).
+- Process both projected spins together in the native double-precision
+  SU(3) Wilson stencil. Parallelize rank-local NaN checks with JACC,
+  including padded cells.
+- Reduce halo traffic with boundary-only updates, contiguous time faces
+  and direct z-plane transfers on short local time domains. Add MPI
+  helpers for Wilson normal operators and CG scratch fields that exchange
+  two projected spins per face and overlap communication with interior
+  work. The normal-operator helper restores the full output halo.
+
+### Wilson CG on CUDA
+
+- Fix [long waits when a CUDA process is pinned to one Linux CPU](benchmark/wilson_cg_pinning.md).
+  For double-precision SU(3) Wilson `D†D` solves with halo width one,
+  `cg!` queues vector updates on the operator stream and reuses reduction
+  storage within a solve. On one CPU, the calling thread waits directly
+  for scalar results. No global CUDA or CPU affinity settings change.
+- See the [CPU and GPU comparisons with 1.2.11](benchmark/wilson_cg_retest.md)
+  for solve times, iteration counts and independently checked residuals
+  with native storage. [Wilson operator benchmarks](LAYOUTS.md#wilson-benchmarks)
+  compare layout choices with halo updates.
+
 ## Previous release highlights
 
 - **1.2.10:** Zero boundary phases suppress crossings in both directions while

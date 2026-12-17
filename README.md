@@ -1,6 +1,6 @@
 # LatticeMatrices.jl
 
-Version 1.2.11 fixes Float32 SU(3) exponential overflow and preserves field precision in JACC kernels on CPU, GPU, and MPI configurations; see [CHANGES.md](CHANGES.md).
+Version 1.3.0 adds [configurable layouts and even-odd Wilson hopping](LAYOUTS.md) and [Wilson optimizations for CPU, CUDA and MPI](CHANGES.md#v130).
 
 [![Build Status](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
@@ -1626,3 +1626,39 @@ If you use LatticeMatrices.jl in research, please cite the following papers:
 - Yuki Nagai, Akio Tomiya, and Hiroshi Ohno, [“Lattice Gauge Theory via
   LLVM-Level Automatic Differentiation”](https://arxiv.org/abs/2602.20516),
   arXiv:2602.20516.
+
+## Physical layouts
+
+Omit `layout` to keep the original field type. Pass `layout=StandardLayout()`
+to use the general type with the same storage order and kernels. Wilson
+spinors and gauge links can use different layouts.
+
+This single-rank example copies a spinor into even-odd order. Within
+each parity, blocks of 32 sites store real and imaginary parts separately.
+
+```julia
+import JACC
+JACC.@init_backend
+using LatticeMatrices, LinearAlgebra
+
+dims, grid = (4, 4, 4, 4), (1, 1, 1, 1)
+psi = LatticeMatrix(ones(ComplexF64, 3, 4, dims...), 4, grid)
+packed = LatticeMatrix(3, 4, 4, dims, grid;
+    layout=EvenOddLayout(SplitComplexLayout{32}()))
+reorder!(packed, psi)
+
+even = evenodd_view(packed, true)
+odd = evenodd_view(packed, false)
+@assert dot(even, even) + dot(odd, odd) ≈ dot(psi, psi)
+```
+
+Use `layout=SplitComplexLayout{32}()` to keep lexicographic site order.
+With either ordering, `mul!(out, D, psi)` applies the full Wilson operator.
+Use [`wilson_hop!` with opposite parity views](LAYOUTS.md#parity-views-and-wilson-hopping)
+to compute only the hopping term for one output parity.
+
+The [layout guide](LAYOUTS.md) covers the built-in layouts, custom
+permutations, block sizes and [CPU and GPU timings](LAYOUTS.md#wilson-benchmarks).
+For existing code with native storage, see the comparisons against 1.2.11
+for [one Wilson application](benchmark/wilson_versions.md) and
+[a full Wilson CG solve](benchmark/wilson_cg_retest.md).

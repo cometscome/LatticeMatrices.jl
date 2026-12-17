@@ -421,13 +421,17 @@ end
 # constructor + heavy init (still cheap to call)
 # ---------------------------------------------------------------------------
 function LatticeMatrix(NC1, NC2, dim, gsize, PEs; nw=1, elementtype=ComplexF64, phases=ones(dim),
-    comm0=nothing, numtemps=0, device_mapping=:auto, mpi_transport=_default_mpi_transport())
+    comm0=nothing, numtemps=0, device_mapping=:auto, mpi_transport=_default_mpi_transport(), layout=nothing)
+    layout === nothing || return LatticeMatrix_general(NC1, NC2, dim, gsize, PEs;
+        layout, nw, elementtype, phases, comm0, numtemps, device_mapping, mpi_transport)
     return LatticeMatrix_standard(NC1, NC2, dim, gsize, PEs;
         nw, elementtype, phases, comm0, numtemps, device_mapping, mpi_transport)
 end
 
 function LatticeMatrix(A, dim, PEs; nw=1, phases=ones(dim), comm0=nothing, numtemps=0,
-    device_mapping=:auto, mpi_transport=_default_mpi_transport())
+    device_mapping=:auto, mpi_transport=_default_mpi_transport(), layout=nothing)
+    layout === nothing || return LatticeMatrix_general(A, dim, PEs;
+        layout, nw, phases, comm0, numtemps, device_mapping, mpi_transport)
     return LatticeMatrix_standard(A, dim, PEs;
         nw, phases, comm0, numtemps, device_mapping, mpi_transport)
 end
@@ -666,7 +670,11 @@ function allsum(ls::TL) where {D,T,AT,NC1,NC2,TL<:LatticeMatrix{D,T,AT,NC1,NC2}}
     NN = ls.PN
     indices = ntuple(i -> (i == 1 || i == 2) ? Colon() : (ls.nw+1):(ls.nw+NN[i-2]), D + 2)
     # sum all elements in the local array
-    local_sum = sum(ls.A[indices...])
+    local_sum = if ls.A isa _LayoutArray
+        _packed_sum(ls.A.data,NC1*NC2*prod(ls.PN))
+    else
+        sum(ls.A[indices...])
+    end
     #local_sum = sum(ls.A[:, :, ls.nw+1:ls.nw+NN[1], ls.nw+1:ls.nw+NN[2], ls.nw+1:ls.nw+NN[3], ls.nw+1:ls.nw+NN[4]])
     # reduce to all processes
     global_sum = _reduce_sum(local_sum, 0, ls.cart)
@@ -698,16 +706,18 @@ Base.@noinline function set_halo!(ls::TL) where {D,T,AT,NC1,NC2,DI,TL<:LatticeMa
 end
 
 Base.@noinline function set_halo!(ls::TL) where {D,T,AT,NC1,NC2,nw,DI,TL<:LatticeMatrix{D,T,AT,NC1,NC2,nw,DI}}
-    # Single-process lattices do not need MPI communication. Keep halo updates local.
-    if _comm_size(ls.cart) == 1
-        for id = 1:D
-            exchange_dim_local!(ls, id)
+    if ls.A isa _LayoutArray
+        _layout_halo!(ls)
+    elseif !_try_wilson_halo!(ls)
+        if _comm_size(ls.cart) == 1
+            for id = 1:D
+                exchange_dim_local!(ls, id)
+            end
+        else
+            for id = 1:D
+                exchange_dim!(ls, id)
+            end
         end
-        _mark_halo_clean!(ls)
-        return nothing
-    end
-    for id = 1:D
-        exchange_dim!(ls, id)
     end
     _mark_halo_clean!(ls)
     return nothing
@@ -847,6 +857,157 @@ end
         _mpi_transfer_parent(source), 1,
         length(destination),
     )
+end
+
+# Map one JACC iteration to one spinor component. Read only physical sites,
+# including for edges and corners. With a time decomposition exchange the
+# padded time faces after filling the local spatial ghosts.
+@inline function _wilson_halo_kernel!(i, a, phases, ::Val{dims}, ::Val{local_t}) where {dims,local_t}
+    dst = Int32(i)
+    site = (dst - Int32(1)) ÷ Int32(12)
+    src = dst
+    stride = Int32(12)
+    phase = one(real(eltype(a)))
+    @inbounds for d in 1:4
+        n = dims[d]
+        site, pos = divrem(site, n + Int32(2))
+        low = pos == 0
+        high = pos > n
+        if !local_t && d == 4 && (low || high)
+            return nothing
+        end
+        delta = n * stride
+        src += ifelse(low, delta, ifelse(high, -delta, Int32(0)))
+        phase *= ifelse(low | high, real(phases[d]), one(phase))
+        stride *= n + Int32(2)
+    end
+    if src != dst
+        @inbounds a[dst] = phase * a[src]
+    end
+    return nothing
+end
+
+# On CPUs copy contiguous runs of spinors on the two faces only. Earlier
+# dimensions include their ghosts, so the last pass also completes corners.
+@inline function _wilson_faces!(i, a, ::Val{d}, phase) where d
+    nx, ny, nz, nt = size(a)[3:6]
+    if d == 1
+        zt, y = divrem(i-1, ny-2)
+        t, z = divrem(zt, nz-2)
+        base = 12nx * (y+1 + ny * (z+1 + nz * (t+1)))
+        width = 12
+    elseif d == 2
+        t, z = divrem(i-1, nz-2)
+        base = 12nx * ny * (z+1 + nz * (t+1))
+        width = 12nx
+    elseif d == 3
+        base = 12nx * ny * nz * i
+        width = 12nx * ny
+    else
+        base = 0
+        width = 12nx * ny * nz
+    end
+    offset = width * (size(a,d+2)-2)
+    @inbounds @simd for j in base+1:base+width
+        a[j] = phase * a[j+offset]
+        a[j+offset+width] = phase * a[j+width]
+    end
+    return nothing
+end
+
+# Time slices are contiguous. For direct host MPI, receive into the two
+# ghost slices and apply wrap signs there without modifying the send faces.
+function _wilson_time_host!(ls)
+    a = vec(ls.A)
+    n = length(a) ÷ size(ls.A, 6)
+    last = length(a)
+    lo = view(a, 1:n)
+    hi = view(a, last-n+1:last)
+    _exchange_packed_halo_buffers!(ls, 4, view(a, n+1:2n), lo,
+        view(a, last-2n+1:last-n), hi;
+        send_minus_tag=4, recv_minus_tag=8, send_plus_tag=8, recv_plus_tag=4)
+    ls.coords[4] == 0 && _mul_phase!(lo, real(ls.phases[4]))
+    ls.coords[4] == ls.dims[4]-1 && _mul_phase!(hi, real(ls.phases[4]))
+    return nothing
+end
+
+# For a short local time extent each z face is just a few contiguous
+# xy planes. Post them together, avoiding a pack/unpack of both faces.
+# The t pass follows this one and propagates z ghosts to the z-t corners.
+function _wilson_z_direct!(ls)
+    a = vec(ls.A)
+    nz = ls.PN[3]
+    nt = ls.PN[4]
+    plane = 12 * (ls.PN[1]+2) * (ls.PN[2]+2)
+    slice = plane * (nz+2)
+    face(t,z) = view(a, t*slice + z*plane + 1:t*slice + (z+1)*plane)
+    minus, plus = ls.nbr[3]
+    requests = _request_vector(ls.cart)
+    sizehint!(requests, 4nt)
+    JACC.synchronize()
+    # For each source/tag MPI preserves the order of the time slices.
+    for t in 1:nt
+        push!(requests, _irecv!(face(t,0), minus, 7, ls.cart))
+        push!(requests, _irecv!(face(t,nz+1), plus, 3, ls.cart))
+    end
+    for t in 1:nt
+        push!(requests, _isend(face(t,1), minus, 3, ls.cart))
+        push!(requests, _isend(face(t,nz), plus, 7, ls.cart))
+    end
+    _waitall!(requests)
+    phase = real(ls.phases[3])
+    if !isone(phase)
+        for t in 1:nt
+            ls.coords[3] == 0 && _mul_phase!(face(t,0), phase)
+            ls.coords[3] == ls.dims[3]-1 && _mul_phase!(face(t,nz+1), phase)
+        end
+    end
+    return nothing
+end
+
+function _wilson_face_dim!(ls, spec, dim::Val{d}, count) where d
+    if isone(ls.dims[d])
+        JACC.parallel_for(spec, count, _wilson_faces!, ls.A, dim, real(ls.phases[d]))
+    elseif d == 3 && ls.PN[4] <= 4 && _uses_direct_mpi(ls.mpi_transport)
+        _wilson_z_direct!(ls)
+    else
+        exchange_dim!(ls, d)
+    end
+end
+
+function _wilson_local_halo!(ls, local_t)
+    spec = JACC.launch_spec(sync=false)
+    if JACC.backend == "threads"
+        _, y, z, t = ls.PN
+        _wilson_face_dim!(ls, spec, Val(1), y*z*t)
+        _wilson_face_dim!(ls, spec, Val(2), z*t)
+        _wilson_face_dim!(ls, spec, Val(3), t)
+        local_t && JACC.parallel_for(spec, 1, _wilson_faces!, ls.A, Val(4), real(ls.phases[4]))
+    else
+        JACC.parallel_for(spec, length(ls.A), _wilson_halo_kernel!,
+            ls.A, ls.phases, Val(Int32.(ls.PN)), Val(local_t))
+    end
+    return nothing
+end
+
+_try_wilson_halo!(ls) = false
+function _try_wilson_halo!(ls::LatticeMatrix{4,T,AT,3,4,1}) where {T,AT}
+    # Only boundary signs and open boundaries are their own inverse.
+    if length(ls.A) > typemax(Int32) ||
+       (JACC.backend != "threads" && !all(isone, ls.dims[1:3])) ||
+       !all(p -> p in (-1, 0, 1), ls.phases)
+        return false
+    end
+    local_t = isone(ls.dims[4])
+    _wilson_local_halo!(ls, local_t)
+    if !local_t
+        if JACC.backend == "threads" && ls.A isa Array && _uses_direct_mpi(ls.mpi_transport)
+            _wilson_time_host!(ls)
+        else
+            exchange_dim!(ls, 4)
+        end
+    end
+    return true
 end
 
 function exchange_dim_local!(ls::LatticeMatrix{D}, d::Int) where D
@@ -1232,8 +1393,7 @@ function gather_matrix(ls::TL;
     # 1) Build view of the interior block (without halos)
     #    Spatial dims are shifted by +2 because array layout = (NC1, NC2, X, Y, Z, ...)
     interior_idx = ntuple(i -> (i <= 2 ? Colon() : (ls.nw+1):(ls.nw+ls.PN[i-2])), D + 2)
-    @views local_view = ls.A[interior_idx...]   # a view on device/host
-    local_block_cpu = Array(local_view)        # ensure host memory for MPI
+    local_block_cpu = _host_block(ls.A, interior_idx)
 
     # Flatten to 1D send buffer for simple point-to-point
     sendbuf = reshape(local_block_cpu, :)
@@ -1303,8 +1463,7 @@ function gather_and_bcast_matrix(ls::TL;
 
     # --- 1) local interior (no halo) on HOST ---
     interior_idx = ntuple(i -> (i <= 2 ? Colon() : (ls.nw+1):(ls.nw+ls.PN[i-2])), D + 2)
-    @views local_view = ls.A[interior_idx...]
-    local_block_cpu = Array(local_view)              # host buffer
+    local_block_cpu = _host_block(ls.A, interior_idx)
     sendbuf = reshape(local_block_cpu, :)
 
     # helper to place a block at correct global offsets

@@ -1,0 +1,241 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 670" width="1024" height="670" role="img" aria-labelledby="title desc">
+<title id="title">GPU threads reading the real part of A</title>
+<desc id="desc">Four threads read sites 1 to 4. Byte offsets are 0, 32, 64, 96 in standard order, 0, 16, 32, 48 in site-first order, and 0, 8, 16, 24 in a split-complex block of four sites.</desc>
+<g font-family="DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1024" height="670" fill="#FFFFFF" rx="0"/>
+<text x="32" y="43" font-size="29" font-weight="700" fill="#152D47" text-anchor="start">GPU threads reading the real part of A</text>
+<text x="32" y="76" font-size="19" font-weight="400" fill="#445C72" text-anchor="start">Threads T0–T3 read sites 1–4. Each cell holds one 8-byte scalar.</text>
+<text x="752" y="40" font-size="18" font-weight="500" fill="#445C72" text-anchor="start">Increasing address</text>
+<path d="M932 34H989m-8 -6l8 6 -8 6" fill="none" stroke="#445C72" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g>
+<text x="32" y="120" font-size="21" font-weight="700" fill="#152D47" text-anchor="start" font-family="DejaVu Sans Mono, monospace">StandardLayout()</text>
+<text x="990" y="120" font-size="19" font-weight="700" fill="#14588C" text-anchor="end">32 bytes between reads</text>
+<text x="62" y="151" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T0</text>
+<path d="M62 158v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="33.5" y="181" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="62" y="203" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="62" y="226" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A1</text>
+<text x="62" y="261" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">0</text>
+<rect x="93.5" y="181" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="122" y="203" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="122" y="226" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A1</text>
+<text x="122" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">8</text>
+<rect x="153.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="182" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="182" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B1</text>
+<text x="182" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">16</text>
+<rect x="213.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="242" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="242" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B1</text>
+<text x="242" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">24</text>
+<text x="302" y="151" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T1</text>
+<path d="M302 158v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="273.5" y="181" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="302" y="203" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="302" y="226" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A2</text>
+<text x="302" y="261" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">32</text>
+<rect x="333.5" y="181" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="362" y="203" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="362" y="226" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A2</text>
+<text x="362" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">40</text>
+<rect x="393.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="422" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="422" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B2</text>
+<text x="422" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">48</text>
+<rect x="453.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="482" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="482" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B2</text>
+<text x="482" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">56</text>
+<text x="542" y="151" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T2</text>
+<path d="M542 158v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="513.5" y="181" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="542" y="203" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="542" y="226" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A3</text>
+<text x="542" y="261" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">64</text>
+<rect x="573.5" y="181" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="602" y="203" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="602" y="226" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A3</text>
+<text x="602" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">72</text>
+<rect x="633.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="662" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="662" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B3</text>
+<text x="662" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">80</text>
+<rect x="693.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="722" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="722" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B3</text>
+<text x="722" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">88</text>
+<text x="782" y="151" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T3</text>
+<path d="M782 158v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="753.5" y="181" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="782" y="203" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="782" y="226" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A4</text>
+<text x="782" y="261" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">96</text>
+<rect x="813.5" y="181" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="842" y="203" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="842" y="226" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A4</text>
+<text x="842" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">104</text>
+<rect x="873.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="902" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="902" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B4</text>
+<text x="902" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">112</text>
+<rect x="933.5" y="181" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="962" y="203" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="962" y="226" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B4</text>
+<text x="962" y="261" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">120</text>
+<path d="M32 274H992" fill="none" stroke="#C6D3DE" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g>
+<text x="32" y="301" font-size="21" font-weight="700" fill="#152D47" text-anchor="start" font-family="DejaVu Sans Mono, monospace">SiteFirstLayout()</text>
+<text x="990" y="301" font-size="19" font-weight="700" fill="#14588C" text-anchor="end">16 bytes between reads</text>
+<text x="62" y="332" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T0</text>
+<path d="M62 339v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="33.5" y="362" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="62" y="384" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="62" y="407" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A1</text>
+<text x="62" y="442" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">0</text>
+<rect x="93.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="122" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="122" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A1</text>
+<text x="122" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">8</text>
+<text x="182" y="332" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T1</text>
+<path d="M182 339v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="153.5" y="362" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="182" y="384" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="182" y="407" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A2</text>
+<text x="182" y="442" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">16</text>
+<rect x="213.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="242" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="242" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A2</text>
+<text x="242" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">24</text>
+<text x="302" y="332" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T2</text>
+<path d="M302 339v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="273.5" y="362" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="302" y="384" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="302" y="407" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A3</text>
+<text x="302" y="442" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">32</text>
+<rect x="333.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="362" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="362" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A3</text>
+<text x="362" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">40</text>
+<text x="422" y="332" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T3</text>
+<path d="M422 339v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="393.5" y="362" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="422" y="384" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="422" y="407" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A4</text>
+<text x="422" y="442" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">48</text>
+<rect x="453.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="482" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="482" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A4</text>
+<text x="482" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">56</text>
+<rect x="513.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="542" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Re</text>
+<text x="542" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A5</text>
+<text x="542" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">64</text>
+<rect x="573.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="602" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="602" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A5</text>
+<text x="602" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">72</text>
+<rect x="633.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="662" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Re</text>
+<text x="662" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A6</text>
+<text x="662" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">80</text>
+<rect x="693.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="722" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="722" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A6</text>
+<text x="722" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">88</text>
+<rect x="753.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="782" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Re</text>
+<text x="782" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A7</text>
+<text x="782" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">96</text>
+<rect x="813.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="842" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="842" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A7</text>
+<text x="842" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">104</text>
+<rect x="873.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="902" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Re</text>
+<text x="902" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A8</text>
+<text x="902" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">112</text>
+<rect x="933.5" y="362" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="962" y="384" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="962" y="407" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A8</text>
+<text x="962" y="442" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">120</text>
+<path d="M32 455H992" fill="none" stroke="#C6D3DE" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g>
+<text x="32" y="482" font-size="21" font-weight="700" fill="#152D47" text-anchor="start" font-family="DejaVu Sans Mono, monospace">SplitComplexLayout{4}()</text>
+<text x="990" y="482" font-size="19" font-weight="700" fill="#14588C" text-anchor="end">8 bytes between reads</text>
+<text x="62" y="513" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T0</text>
+<path d="M62 520v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="33.5" y="543" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="62" y="565" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="62" y="588" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A1</text>
+<text x="62" y="623" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">0</text>
+<text x="122" y="513" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T1</text>
+<path d="M122 520v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="93.5" y="543" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="122" y="565" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="122" y="588" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A2</text>
+<text x="122" y="623" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">8</text>
+<text x="182" y="513" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T2</text>
+<path d="M182 520v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="153.5" y="543" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="182" y="565" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="182" y="588" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A3</text>
+<text x="182" y="623" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">16</text>
+<text x="242" y="513" font-size="18" font-weight="700" fill="#14588C" text-anchor="middle">T3</text>
+<path d="M242 520v16m-6 -6l6 6 6 -6" fill="none" stroke="#14588C" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="213.5" y="543" width="57" height="56" fill="#14588C" rx="4"/>
+<text x="242" y="565" font-size="17" font-weight="400" fill="#FFFFFF" text-anchor="middle">Re</text>
+<text x="242" y="588" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">A4</text>
+<text x="242" y="623" font-size="17" font-weight="700" fill="#14588C" text-anchor="middle">24</text>
+<rect x="273.5" y="543" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="302" y="565" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="302" y="588" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A1</text>
+<text x="302" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">32</text>
+<rect x="333.5" y="543" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="362" y="565" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="362" y="588" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A2</text>
+<text x="362" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">40</text>
+<rect x="393.5" y="543" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="422" y="565" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="422" y="588" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A3</text>
+<text x="422" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">48</text>
+<rect x="453.5" y="543" width="57" height="56" fill="#D9ECFC" rx="4"/>
+<text x="482" y="565" font-size="17" font-weight="400" fill="#154875" text-anchor="middle">Im</text>
+<text x="482" y="588" font-size="20" font-weight="700" fill="#154875" text-anchor="middle">A4</text>
+<text x="482" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">56</text>
+<rect x="513.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="542" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="542" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B1</text>
+<text x="542" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">64</text>
+<rect x="573.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="602" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="602" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B2</text>
+<text x="602" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">72</text>
+<rect x="633.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="662" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="662" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B3</text>
+<text x="662" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">80</text>
+<rect x="693.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="722" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Re</text>
+<text x="722" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B4</text>
+<text x="722" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">88</text>
+<rect x="753.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="782" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="782" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B1</text>
+<text x="782" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">96</text>
+<rect x="813.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="842" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="842" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B2</text>
+<text x="842" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">104</text>
+<rect x="873.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="902" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="902" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B3</text>
+<text x="902" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">112</text>
+<rect x="933.5" y="543" width="57" height="56" fill="#FFE6C4" rx="4"/>
+<text x="962" y="565" font-size="17" font-weight="400" fill="#76400C" text-anchor="middle">Im</text>
+<text x="962" y="588" font-size="20" font-weight="700" fill="#76400C" text-anchor="middle">B4</text>
+<text x="962" y="623" font-size="17" font-weight="400" fill="#445C72" text-anchor="middle">120</text>
+</g>
+<text x="32" y="654" font-size="18" font-weight="400" fill="#445C72" text-anchor="start">Numbers below the cells are byte offsets from the start of the array.</text>
+</g></svg>

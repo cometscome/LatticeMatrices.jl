@@ -46,20 +46,23 @@ and the [per-run medians and percentiles](benchmark/wilson_versions.csv).
 ### Wilson CG solver
 
 The full solver uses `cg!` on D†D with native spinors and gauge links,
-κ = 0.12 and a relative tolerance of 1e-10. Both versions converged in
-46 iterations in every trial. On 24⁴ the median solve time fell by
-23.1% with one CPU thread, 33.6% with eight threads and 5.7% on CUDA.
-On 12⁴ the pooled GPU median rose by 7.9%, with substantial variation
-between runs of the development version.
+κ = 0.12 and a relative tolerance of 1e-10. All timed solves converged
+in 46 iterations.
 
-![Wilson CG time to convergence for 1.2.11 and 1.3.0 dev](benchmark/wilson_cg_versions.svg)
+The [CUDA wait fix](benchmark/wilson_cg_pinning.md) reduced the median
+solve time on 24⁴ from 1,340.23 to 84.42 ms with the GPU process pinned
+to one Linux CPU. With unrestricted CPU affinity the median fell from
+105.24 to 99.85 ms. These measurements compare two builds of 1.3.0 dev.
 
-[Solver timings, recomputed residuals and reproduction steps](benchmark/wilson_cg_versions.md)
-include the medians for individual runs. A [separate GPU affinity test](benchmark/wilson_cg_versions.md#changing-cpu-affinity-within-one-cuda-process)
-found a large slowdown on 12⁴ when the whole 1.3.0 dev CUDA process
-was restricted to a single CPU core. The main GPU runs had no such
-restriction. The single-application and CG
-benchmarks use different gauge fields and κ values.
+![CUDA Wilson CG before and after the wait fix](benchmark/wilson_cg_pinning.svg)
+
+The [original version comparison](benchmark/wilson_cg_versions.md)
+predates the fix. On 24⁴, moving from 1.2.11 to that build of 1.3.0
+reduced solve time by 23.1% with one CPU thread, 33.6% with eight
+threads and 5.7% on CUDA. The single-application and CG benchmarks
+use different gauge fields and κ values.
+
+![Wilson CG time to convergence for 1.2.11 and the earlier 1.3.0 dev build](benchmark/wilson_cg_versions.svg)
 
 ## Wilson benchmarks
 

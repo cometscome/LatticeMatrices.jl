@@ -7,33 +7,43 @@ function solve_times(file)
     samples = Dict{Tuple{String,Int,Int,String},Vector{Float64}}()
     for line in lines
         row = Dict(zip(columns, split(line, ',')))
-        key = (row[:backend], parse(Int, row[:threads]), parse(Int, row[:L]), row[:version])
+        backend = row[:backend] == "cuda" ? get(row, :affinity, "cuda") : row[:backend]
+        key = (backend, parse(Int, row[:threads]), parse(Int, row[:L]), get(row, :revision, row[:version]))
         push!(get!(samples, key, Float64[]), parse(Float64, row[:ms]))
     end
     return samples
 end
 
-function cg_chart(io, samples)
+function cg_chart(io, samples; pinning=false)
+    title = pinning ? "CUDA Wilson CG before and after the wait fix" : "Wilson CG time to convergence by version"
+    baseline = pinning ? "before" : "1.2.11"
+    current = pinning ? "after" : "1.3.0"
+    subtitle = pinning ? "CUDA   ·   Host CPU affinity   ·   1.3.0 dev" : "Time to convergence   ·   Native storage"
+    reference = pinning ? "the pre-fix median" : "the 1.2.11 median"
+    comparison = pinning ? "the pre-fix median for each row" : "1.2.11 for each backend"
     text(x,y,s; size=16, weight=400, color="#172B43") =
         println(io, """<text x="$x" y="$y" font-size="$size" font-weight="$weight" fill="$color">$s</text>""")
     rect(x,y,w,h,color) =
         println(io, """<rect x="$x" y="$y" width="$w" height="$h" fill="$color"/>""")
     println(io, """<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="375" viewBox="0 0 1100 375" role="img" aria-labelledby="title desc">
-    <title id="title">Wilson CG time to convergence by version</title>
-    <desc id="desc">Each pair uses the 1.2.11 median as its baseline. Labels show absolute median solve times in milliseconds.</desc>
+    <title id="title">$title</title>
+    <desc id="desc">Each pair uses $reference as its baseline. Labels show absolute median solve times in milliseconds.</desc>
     <g font-family="DejaVu Sans, sans-serif">""")
     rect(0,0,1100,375,"#FFFFFF")
     text(24,36,"Wilson CG   /   D†D", size=23, weight=700)
-    text(24,64,"Time to convergence   ·   Native storage", size=18)
-    versions = (("1.2.11","#62748C","1.2.11"), ("1.3.0","#00786E","1.3.0 dev"))
+    text(24,64,subtitle, size=18)
+    versions = ((baseline,"#62748C",pinning ? "Before fix" : baseline),
+                (current,"#00786E",pinning ? "After fix" : "1.3.0 dev"))
     for (j, (_,color,name)) in enumerate(versions)
         x = 711 + (j-1)*193
         rect(x,32,23,13,color)
         text(x+32,45,name,weight=700)
     end
     rect(20,84,1060,1,"#CBD5E1")
-    text(24,114,"Backend",weight=700)
-    devices = (("threads",1,"CPU · 1 thread"), ("threads",8,"CPU · 8 threads"), ("cuda",1,"GPU · CUDA"))
+    text(24,114,pinning ? "Allowed CPUs" : "Backend",weight=700)
+    devices = pinning ?
+        (("15",1,"CPU 15"), ("14-15",1,"CPUs 14–15"), ("normal",1,"Unrestricted")) :
+        (("threads",1,"CPU · 1 thread"), ("threads",8,"CPU · 8 threads"), ("cuda",1,"GPU · CUDA"))
     for (i, (_,_,label)) in enumerate(devices)
         text(24,164+62*(i-1),label,weight=700)
     end
@@ -44,7 +54,7 @@ function cg_chart(io, samples)
             text(x+offset,332,label,size=14,color="#475D72")
         end
         for (i,(backend,threads,_)) in enumerate(devices)
-            base = median(samples[(backend,threads,n,"1.2.11")])
+            base = median(samples[(backend,threads,n,baseline)])
             for (j,(version,color,_)) in enumerate(versions)
                 ms = median(samples[(backend,threads,n,version)])
                 y = 138 + 62*(i-1) + 22*(j-1)
@@ -54,11 +64,16 @@ function cg_chart(io, samples)
             end
         end
     end
-    text(24,361,"Bar length is relative to 1.2.11 for each backend and size. Shorter is faster.",size=15,color="#475D72")
+    text(24,361,"Bar length is relative to $comparison and size. Shorter is faster.",size=15,color="#475D72")
     println(io,"</g></svg>")
 end
 
 samples = solve_times(joinpath(@__DIR__, "wilson_cg_versions.csv"))
 open(joinpath(@__DIR__, "wilson_cg_versions.svg"), "w") do io
     cg_chart(io, samples)
+end
+
+samples = solve_times(joinpath(@__DIR__, "wilson_cg_pinning.csv"))
+open(joinpath(@__DIR__, "wilson_cg_pinning.svg"), "w") do io
+    cg_chart(io, samples; pinning=true)
 end

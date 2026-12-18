@@ -36,22 +36,6 @@ end
 @inline _domainwall_slice_coefficient(coefficient::AbstractVector, s) =
     coefficient[s]
 
-# Enzyme's structural shadow has zero cotangents in numeric metadata such as
-# the boundary phases.  Halo exchange must therefore use the primal metadata
-# while retaining the shadow storage.
-@inline function _domainwall_shadow_lattice(
-    shadow::T, primal::T,
-) where {T<:LatticeMatrix}
-    return T(
-        primal.nw, primal.phases, primal.NC1, primal.NC2, primal.gsize,
-        primal.cart, primal.coords, primal.dims, primal.nbr,
-        shadow.A, shadow.buf, shadow.buf_host, shadow.shift_buf_host,
-        primal.mpi_transport,
-        primal.myrank, primal.PN, primal.comm, primal.indexer,
-        shadow.temps, shadow.halo_epoch,
-    )
-end
-
 function _validate_domainwall_ad_fields(operator, result, psi)
     result.nw > 0 || throw(ArgumentError(
         "Enzyme differentiation of D5DW_MobiusDomainwallOperator5D " *
@@ -541,7 +525,7 @@ function _domainwall_reverse!(
     # output cotangents.  Rebuild the shadow lattice with primal metadata so
     # that complex boundary phases are applied correctly.
     zero_halo_region!(dresult)
-    set_halo!(_domainwall_shadow_lattice(dresult, result.val))
+    set_halo!(_shadow_lattice(dresult, result.val))
     ensure_halo!(psi.val)
 
     operator_shadow = _domainwall_operator_shadow(operator)

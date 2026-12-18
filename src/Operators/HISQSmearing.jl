@@ -12,17 +12,26 @@ end
     return JACC.parallel_for(specification, args...)
 end
 
+# A flattened packed array has to recover the lattice coordinates for every
+# component. Keep the site tuple through the stencil and reuse its address.
+@inline _hisq_element(A, row, column, site) = @inbounds A[row, column, site...]
+@inline function _hisq_element(A::_StridedPacked4D, row, column, site)
+    nc = size(A, 1)
+    addr = _packed_site_address(A, site, nc * nc)
+    @inbounds return A.data[addr.offset + 1 + ((row - 1) + nc * (column - 1)) * addr.stride]
+end
+
 @inline function _hisq_link_element(
     U1, U2, U3, U4, direction, row, column, site,
 )
     if direction == 1
-        return U1[row, column, site...]
+        return _hisq_element(U1, row, column, site)
     elseif direction == 2
-        return U2[row, column, site...]
+        return _hisq_element(U2, row, column, site)
     elseif direction == 3
-        return U3[row, column, site...]
+        return _hisq_element(U3, row, column, site)
     end
-    return U4[row, column, site...]
+    return _hisq_element(U4, row, column, site)
 end
 
 @inline function _hisq_shift_site(site, direction)
@@ -35,19 +44,19 @@ end
     U1, U2, U3, U4, site, direction, row, ::Val{NC},
 ) where NC
     if direction > 0
-        values = SVector{NC}(ntuple(Val(NC)) do column
+        values = SVector{NC}(ntuple(@inline(column -> begin
             _hisq_link_element(
                 U1, U2, U3, U4, direction, row, column, site)
-        end)
+        end), Val(NC)))
         return values, _hisq_shift_site(site, direction)
     end
 
     previous_site = _hisq_shift_site(site, direction)
     axis = -direction
-    values = SVector{NC}(ntuple(Val(NC)) do column
+    values = SVector{NC}(ntuple(@inline(column -> begin
         conj(_hisq_link_element(
             U1, U2, U3, U4, axis, column, row, previous_site))
-    end)
+    end), Val(NC)))
     return values, previous_site
 end
 
@@ -57,7 +66,7 @@ end
     matrix_site = ifelse(
         direction > 0, site, _hisq_shift_site(site, direction))
     axis = abs(direction)
-    values = SVector{NC}(ntuple(Val(NC)) do column
+    values = SVector{NC}(ntuple(@inline(column -> begin
         value = zero(eltype(row_values))
         @inbounds for contracted in 1:NC
             link_element = if direction > 0
@@ -72,7 +81,7 @@ end
             value += row_values[contracted] * link_element
         end
         value
-    end)
+    end), Val(NC)))
     next_site = ifelse(
         direction > 0, _hisq_shift_site(site, direction), matrix_site)
     return values, next_site
@@ -783,7 +792,7 @@ allocation-free repeated calls to the workspace overloads of
 function HISQFat7Workspace(reference_link::T) where {T<:LatticeMatrix{4}}
     fields = ntuple(Val(6)) do _
         _lattice_alias_with_array(
-            reference_link, similar(reference_link.A);
+            reference_link, similar(layout_storage(reference_link));
             halo_epoch=HaloEpoch())
     end
     return HISQFat7Workspace{T}(
@@ -803,22 +812,31 @@ end
 @inline function _hisq_single_row(
     field, site, row, ::Val{NC},
 ) where NC
-    return SVector{NC}(ntuple(Val(NC)) do column
-        @inbounds field[row, column, site...]
-    end)
+    return SVector{NC}(ntuple(@inline(column -> begin
+        _hisq_element(field, row, column, site)
+    end), Val(NC)))
 end
 
 @inline function _hisq_row_times_single(
     row_values, field, site, ::Val{NC},
 ) where NC
-    return SVector{NC}(ntuple(Val(NC)) do column
+    return SVector{NC}(ntuple(@inline(column -> begin
         value = zero(eltype(row_values))
         @inbounds for contracted in 1:NC
             value += row_values[contracted] *
-                field[contracted, column, site...]
+                _hisq_element(field, contracted, column, site)
         end
         value
-    end)
+    end), Val(NC)))
+end
+
+@inline function _hisq_store_single_row!(field::_StridedPacked4D, site, row, values)
+    nc = length(values)
+    addr = _packed_site_address(field, site, nc * nc)
+    @inbounds for column in eachindex(values)
+        field.data[addr.offset + 1 + (row - 1 + nc * (column - 1)) * addr.stride] = values[column]
+    end
+    return nothing
 end
 
 @inline function _hisq_store_single_row!(field, site, row, values)
@@ -1169,7 +1187,7 @@ end
 function _hisq_fat7_factorized!(
     fat_links, thin_links, coefficients, workspace::HISQFat7Workspace,
 )
-    if thin_links[1].NC1 == 3
+    if thin_links[1].NC1 == 3 && !(thin_links[1].A isa _LayoutArray || fat_links[1].A isa _LayoutArray)
         return _hisq_fat7_factorized_nc3!(
             fat_links, thin_links, coefficients, workspace)
     end
@@ -1410,7 +1428,7 @@ function _hisq_fat7!(fat_links, thin_links, coefficients)
     V1, V2, V3, V4 = fat_links
     coefficient_1, coefficient_3, coefficient_5, coefficient_7,
         coefficient_lepage = coefficients
-    if V1.NC1 == 3
+    if V1.NC1 == 3 && !(U1.A isa _LayoutArray || V1.A isa _LayoutArray)
         return _hisq_fat7_nc3_jacc!(fat_links, thin_links, coefficients)
     end
     volume = prod(V1.PN)

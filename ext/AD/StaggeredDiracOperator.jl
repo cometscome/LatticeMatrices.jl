@@ -9,21 +9,6 @@ import LatticeMatrices: StaggeredDiracOperator4D,
     return shadow isa StaggeredDiracOperator4D ? shadow : nothing
 end
 
-# Enzyme's structural shadow does not retain usable boundary phases. Rebuild a
-# lattice view with primal metadata before exchanging the output cotangent.
-@inline function _staggered_shadow_lattice(
-    shadow::T, primal::T,
-) where {T<:LatticeMatrix}
-    return T(
-        primal.nw, primal.phases, primal.NC1, primal.NC2, primal.gsize,
-        primal.cart, primal.coords, primal.dims, primal.nbr,
-        shadow.A, shadow.buf, shadow.buf_host, shadow.shift_buf_host,
-        primal.mpi_transport,
-        primal.myrank, primal.PN, primal.comm, primal.indexer,
-        shadow.temps, shadow.halo_epoch,
-    )
-end
-
 function ER.augmented_primal(
     cfg::ER.RevConfig,
     ::ER.Const{typeof(LinearAlgebra.mul!)},
@@ -56,7 +41,7 @@ function ER.reverse(
 
     # Link and fermion pullbacks read the neighboring output cotangent.
     zero_halo_region!(dresult)
-    set_halo!(_staggered_shadow_lattice(dresult, result.val))
+    set_halo!(_shadow_lattice(dresult, result.val))
 
     operator_shadow = _staggered_operator_shadow(operator)
     if operator_shadow !== nothing

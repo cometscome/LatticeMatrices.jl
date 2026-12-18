@@ -196,7 +196,7 @@ end
     n = test_comm_size()
     dims = (2n,2,2,2)
     grid = (n,1,1,1)
-    function evaluate_layout(layout)
+    function evaluate_layout(layout, native_spinor=nothing)
         values(m,d) = reshape(complex.(sin.(1:3m*prod(d))),3,m,d...)
         U = LatticeMatrix(values(3,dims),4,grid; layout)
         links = [U,U,U,U]
@@ -211,10 +211,18 @@ end
         primal = gather_and_bcast_matrix(out)
         mul!(out,dw',z)
         @test lattice_memory_report(z).scratch_inuse == 0
-        return (gather_and_bcast_matrix(y),primal,gather_and_bcast_matrix(out))
+        if native_spinor !== nothing
+            # Check packed links with the same spinor as the baseline.
+            mixed = similar(native_spinor)
+            mul!(mixed, dw, native_spinor)
+            @test gather_and_bcast_matrix(mixed) ≈ primal
+            @test lattice_layout(StoutSmearingCache4D(links).staples[1]) == layout
+            @test lattice_layout(HISQFat7Workspace(U).first_stage[1]) == layout
+        end
+        return (gather_and_bcast_matrix(y),primal,gather_and_bcast_matrix(out)), z
     end
-    baseline = evaluate_layout(nothing)
-    packed = evaluate_layout(EvenOddLayout(parity_ndims=4))
+    baseline, native = evaluate_layout(nothing)
+    packed, _ = evaluate_layout(EvenOddLayout(parity_ndims=4), native)
     for (a,b) in zip(baseline,packed)
         @test a ≈ b
     end

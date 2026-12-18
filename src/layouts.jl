@@ -222,9 +222,21 @@ end
     return core_stride + padded - preceding
 end
 
+# Clover staples and fifth-slice shifts can cross two halo faces at once.
+# Only built-in packed layouts have a fixed component stride per site.
+@inline function _packed_site_address(A::_LayoutArray{T,N,PN,W,L}, x, count) where {T,N,PN,W,L<:_PackedLayout}
+    site = ntuple(d -> x[d] - W, Val(N-2))
+    @inbounds for d in 1:(N-2)
+        if !(1 <= site[d] <= PN[d])
+            return _SiteAddress(count * _halo_site(site, PN, W), 1)
+        end
+    end
+    return _core_address(A, site, count)
+end
+
 # Keep the halo and parity mapping out of the repeated component accesses
 # in the Wilson and 5D stencils. The standard path never calls this helper.
-Base.@noinline function _storage_index(a::_LayoutArray{T,N,PN,W}, I) where {T,N,PN,W}
+Base.@noinline function _storage_index(a::_LayoutArray{T,N,PN,W,L}, I) where {T,N,PN,W,L<:_PackedLayout}
     x = ntuple(d -> I[d+2]-W, Val(N-2))
     c = I[1] + size(a,1)*(I[2]-1)
     nc = size(a,1)*size(a,2)
@@ -236,6 +248,29 @@ Base.@noinline function _storage_index(a::_LayoutArray{T,N,PN,W}, I) where {T,N,
         end
     end
     return layout_index(a.layout, c, x, PN, a.coords, nc)
+end
+
+# Custom layouts can permute individual components. Inlining the entire
+# mapping duplicates the halo calculation hundreds of times in a paired
+# pullback. Only pass scalar coordinates across this call boundary, keeping
+# array descriptors out of the per-thread stack.
+Base.@noinline function _custom_ghost_offset(::Val{PN}, ::Val{W}, x::Vararg{Int,D}) where {PN,W,D}
+    @inbounds for d in 1:D
+        if !(1 <= x[d] <= PN[d])
+            return _halo_site(x,PN,W)
+        end
+    end
+    return 0
+end
+@inline function _storage_index(a::_LayoutArray{T,N,PN,W}, I) where {T,N,PN,W}
+    x = ntuple(d -> I[d+2]-W, Val(N-2))
+    c = I[1] + size(a,1)*(I[2]-1)
+    nc = size(a,1)*size(a,2)
+    if W != 0
+        offset = _custom_ghost_offset(Val(PN),Val(W),x...)
+        offset != 0 && return c + nc*offset
+    end
+    return layout_index(a.layout,c,x,PN,a.coords,nc)
 end
 
 Base.@propagate_inbounds function Base.getindex(a::_LayoutArray{T,N}, I::Vararg{Int,N}) where {T,N}

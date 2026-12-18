@@ -85,7 +85,7 @@ function ER.reverse(
     # Both the one-link and three-link pullbacks read neighboring output
     # cotangents. Rebuild the shadow view with the primal boundary phases.
     zero_halo_region!(dresult)
-    set_halo!(_staggered_shadow_lattice(dresult, result.val))
+    set_halo!(_shadow_lattice(dresult, result.val))
 
     fat_coefficient = one(operator.val.mass) / 2
     long_coefficient =

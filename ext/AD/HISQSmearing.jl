@@ -809,7 +809,7 @@ function _hisq_fat7_pullback!(
             "$operation_name output shadow must contain four lattice fields"))
 
     dV_views = ntuple(
-        mu -> _staggered_shadow_lattice(dV[mu], V[mu]), 4)
+        mu -> _shadow_lattice(dV[mu], V[mu]), 4)
     for mu in 1:4
         zero_halo_region!(dV[mu])
         set_halo!(dV_views[mu])

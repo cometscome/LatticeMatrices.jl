@@ -4,6 +4,31 @@ This file records the user-visible changes in the stable v1 release line.
 LatticeMatrices follows semantic versioning; releases in the stable v1 series
 preserve the public v1 API.
 
+## v1.3.1
+
+- Reduce temporary storage in the JACC Wilson–clover link pullback. Each
+  worker accumulates the two staples for one link and reuses matrix products
+  across the four corners. This addresses GPU memory exhaustion when launching
+  the double-precision SU(3) kernel. Both single and paired pullbacks use
+  the same implementation on CPU and GPU.
+- Reuse packed site addresses in the SU(3) clover and domain-wall kernels
+  to reduce per-thread stack usage on GPUs. Möbius and generalized
+  domain-wall operators now process packed fields one direction at a time
+  and share the hopping calculation with the adjoint Wilson stage.
+- Allocate link-smearing and HISQ Fat7 workspaces from the physical storage
+  of the input links. Packed layouts now retain their original storage type
+  when creating these workspaces.
+- Keep the primal layout and boundary phases when exchanging Enzyme
+  cotangents for Wilson, clover, staggered, HISQ and domain-wall operators.
+  The cached HISQ Enzyme rule now calls `hisq_link_pullback!` directly.
+  It allocates scratch fields with the input layout during the reverse pass
+  and releases them when the pass ends.
+- Reduce JACC kernel stack use for packed HISQ Fat7, the three-link
+  HISQ stencil and three-color `mul_and_sum!`. The latter now honors the
+  halo width of each gauge input.
+- Custom layouts pass scalar coordinates to the halo lookup to reduce
+  compilation cost and temporary storage in large stencils.
+
 ## v1.3.0
 
 ### [Physical layouts](LAYOUTS.md)

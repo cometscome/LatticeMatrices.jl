@@ -86,7 +86,7 @@ end
 
 @inline function _nhyp_workspace_field(reference::T) where {T<:LatticeMatrix{4}}
     return _lattice_alias_with_array(
-        reference, similar(reference.A); halo_epoch=HaloEpoch())
+        reference, similar(layout_storage(reference)); halo_epoch=HaloEpoch())
 end
 
 function NHYPSmearingCache4D(

@@ -244,6 +244,7 @@ end
 
 # Keep the spin projection and reconstruction formulas shared with the
 # native array path. A site already includes its spatial coordinates.
+# The same three-color indexing also applies to the columns of a gauge link.
 struct _WilsonSpinorSite{A}
     data::A
     address::_SiteAddress
@@ -261,6 +262,10 @@ end
     @inbounds s.data[j] = value
     return s
 end
+
+@inline _wilson_link_site3(U, x, mu) = (U, x)
+@inline _wilson_link_site3(U::_StridedPacked4D, x, mu) =
+    (_WilsonSpinorSite(U.data, _wilson_address(U, x, Val(9), mu)), ())
 
 @inline _wilson_source(psi, x, mu) = (psi, x)
 @inline _wilson_source(psi::_StridedPacked4D, x, mu) =
@@ -329,26 +334,32 @@ end
     return _wilson_half_matvec3(U, ψdata, indices_m, indices_m, pm, mu, Val(true))
 end
 
+# Standard stencils use a compile-time direction. Packed 5D stencils
+# also use the same reconstruction inside a loop over directions.
+@inline _wilson_axis(::Val{MU}) where MU = MU
+@inline _wilson_axis(mu::Int) = mu
+
 @inline function _wilson_reconstruct_add3(
-    accumulator, halfspinor, ::Val{PM}, ::Val{MU},
-) where {PM,MU}
+    accumulator, halfspinor, ::Val{PM}, direction,
+) where PM
+    mu = _wilson_axis(direction)
     c11, c12, c13, c14,
     c21, c22, c23, c24,
     c31, c32, c33, c34 = accumulator
     h11, h12, h21, h22, h31, h32 = halfspinor
-    if MU == 1
+    if mu == 1
         return (
             c11 + h11, c12 + h12, c13 + PM * _wilson_times_i(h12), c14 + PM * _wilson_times_i(h11),
             c21 + h21, c22 + h22, c23 + PM * _wilson_times_i(h22), c24 + PM * _wilson_times_i(h21),
             c31 + h31, c32 + h32, c33 + PM * _wilson_times_i(h32), c34 + PM * _wilson_times_i(h31),
         )
-    elseif MU == 2
+    elseif mu == 2
         return (
             c11 + h11, c12 + h12, c13 + PM * h12, c14 - PM * h11,
             c21 + h21, c22 + h22, c23 + PM * h22, c24 - PM * h21,
             c31 + h31, c32 + h32, c33 + PM * h32, c34 - PM * h31,
         )
-    elseif MU == 3
+    elseif mu == 3
         return (
             c11 + h11, c12 + h12, c13 + PM * _wilson_times_i(h11), c14 - PM * _wilson_times_i(h12),
             c21 + h21, c22 + h22, c23 + PM * _wilson_times_i(h21), c24 - PM * _wilson_times_i(h22),
@@ -454,13 +465,13 @@ end
 end
 
 @inline function _wilson_halfspin_link_pullback_row3!(
-    dU, dresult, ψdata, indices, coefficient,
+    dU, indices, dresult, ψdata, center, coefficient,
     plus_psi, minus_dresult, ::Val{ROW}, ::Val{MU},
 ) where {ROW,MU}
     dplus1, dplus2 = _wilson_half_project3(
-        dresult, ROW, indices, Val(-1), Val(MU))
+        dresult, ROW, center, Val(-1), Val(MU))
     minus_psi1, minus_psi2 = _wilson_half_project3(
-        ψdata, ROW, indices, Val(1), Val(MU))
+        ψdata, ROW, center, Val(1), Val(MU))
     @inbounds begin
         value1 = dplus1 * conj(plus_psi[1]) +
                  dplus2 * conj(plus_psi[2]) +
@@ -484,29 +495,35 @@ end
 @inline function _wilson_halfspin_link_pullback_direction3!(
     dU, dresult, ψdata, indices, indices_plus, coefficient, ::Val{MU},
 ) where MU
+    # Resolve packed site addresses just once for all three colors.
+    psi_next, neighbor = _wilson_source(ψdata, indices_plus, Val(MU))
+    result_next, _ = _wilson_source(dresult, indices_plus, Val(MU))
     plus11, plus12 = _wilson_half_project3(
-        ψdata, 1, indices_plus, Val(-1), Val(MU))
+        psi_next, 1, neighbor, Val(-1), Val(MU))
     plus21, plus22 = _wilson_half_project3(
-        ψdata, 2, indices_plus, Val(-1), Val(MU))
+        psi_next, 2, neighbor, Val(-1), Val(MU))
     plus31, plus32 = _wilson_half_project3(
-        ψdata, 3, indices_plus, Val(-1), Val(MU))
+        psi_next, 3, neighbor, Val(-1), Val(MU))
     minus_dresult11, minus_dresult12 = _wilson_half_project3(
-        dresult, 1, indices_plus, Val(1), Val(MU))
+        result_next, 1, neighbor, Val(1), Val(MU))
     minus_dresult21, minus_dresult22 = _wilson_half_project3(
-        dresult, 2, indices_plus, Val(1), Val(MU))
+        result_next, 2, neighbor, Val(1), Val(MU))
     minus_dresult31, minus_dresult32 = _wilson_half_project3(
-        dresult, 3, indices_plus, Val(1), Val(MU))
+        result_next, 3, neighbor, Val(1), Val(MU))
+    psi_here, center = _wilson_source(ψdata, indices, Val(0))
+    result_here, _ = _wilson_source(dresult, indices, Val(0))
+    link, dest = _wilson_link_site3(dU, indices, Val(0))
     plus_psi = (plus11, plus12, plus21, plus22, plus31, plus32)
     minus_dresult = (
         minus_dresult11, minus_dresult12,
         minus_dresult21, minus_dresult22,
         minus_dresult31, minus_dresult32,
     )
-    _wilson_halfspin_link_pullback_row3!(dU, dresult, ψdata, indices,
+    _wilson_halfspin_link_pullback_row3!(link, dest, result_here, psi_here, center,
         coefficient, plus_psi, minus_dresult, Val(1), Val(MU))
-    _wilson_halfspin_link_pullback_row3!(dU, dresult, ψdata, indices,
+    _wilson_halfspin_link_pullback_row3!(link, dest, result_here, psi_here, center,
         coefficient, plus_psi, minus_dresult, Val(2), Val(MU))
-    _wilson_halfspin_link_pullback_row3!(dU, dresult, ψdata, indices,
+    _wilson_halfspin_link_pullback_row3!(link, dest, result_here, psi_here, center,
         coefficient, plus_psi, minus_dresult, Val(3), Val(MU))
     return nothing
 end

@@ -768,59 +768,70 @@ function kernel_Dmatrix_mul_UOperatorSecondB_sum!(i, C,
 
 end
 
+# Reuse the core address for all spin and color components on a packed site.
+@inline _operator_site3(A, padded, x, count) = (A, padded)
+@inline _operator_site3(A::_StridedPacked4D, padded, x, count) =
+    (_WilsonSpinorSite(A.data, _core_address(A, x, count)), ())
+
 function kernel_Dmatrix_mul_UOperatorSecondB_sum!(i, C,
     U1, A1, B1,
     U2, A2, B2,
     ::Val{3}, ::Val{4}, ::Val{3}, ::Val{4}, ::Val{3}, ::Val{4}, ::Val{nw}, ::Val{nw1}, ::Val{nw2}, dindexer) where {
     nw,nw1,nw2}
-    indices = delinearize(dindexer, i, nw)
+    x = delinearize(dindexer, i, 0)
+    indices = ntuple(d -> x[d] + nw, Val(length(x)))
+    indices1 = ntuple(d -> x[d] + nw1, Val(length(x)))
+    indices2 = ntuple(d -> x[d] + nw2, Val(length(x)))
+    C, dest = _operator_site3(C, indices, x, 12)
+    B1, src1 = _operator_site3(B1, indices, x, 12)
+    B2, src2 = _operator_site3(B2, indices, x, 12)
+    U1, link1 = _operator_site3(U1, indices1, x, 9)
+    U2, link2 = _operator_site3(U2, indices2, x, 9)
+
+    v11_1, v12_1, v13_1, v14_1 = mul_op(A1, B1, 1, src1)
+    v21_1, v22_1, v23_1, v24_1 = mul_op(A1, B1, 2, src1)
+    v31_1, v32_1, v33_1, v34_1 = mul_op(A1, B1, 3, src1)
+
+    v11_2, v12_2, v13_2, v14_2 = mul_op(A2, B2, 1, src2)
+    v21_2, v22_2, v23_2, v24_2 = mul_op(A2, B2, 2, src2)
+    v31_2, v32_2, v33_2, v34_2 = mul_op(A2, B2, 3, src2)
 
 
+    U11_1 = U1[1, 1, link1...]
+    U12_1 = U1[1, 2, link1...]
+    U13_1 = U1[1, 3, link1...]
+    U21_1 = U1[2, 1, link1...]
+    U22_1 = U1[2, 2, link1...]
+    U23_1 = U1[2, 3, link1...]
+    U31_1 = U1[3, 1, link1...]
+    U32_1 = U1[3, 2, link1...]
+    U33_1 = U1[3, 3, link1...]
 
-    v11_1, v12_1, v13_1, v14_1 = mul_op(A1, B1, 1, indices)
-    v21_1, v22_1, v23_1, v24_1 = mul_op(A1, B1, 2, indices)
-    v31_1, v32_1, v33_1, v34_1 = mul_op(A1, B1, 3, indices)
+    U11_2 = U2[1, 1, link2...]
+    U12_2 = U2[1, 2, link2...]
+    U13_2 = U2[1, 3, link2...]
+    U21_2 = U2[2, 1, link2...]
+    U22_2 = U2[2, 2, link2...]
+    U23_2 = U2[2, 3, link2...]
+    U31_2 = U2[3, 1, link2...]
+    U32_2 = U2[3, 2, link2...]
+    U33_2 = U2[3, 3, link2...]
 
-    v11_2, v12_2, v13_2, v14_2 = mul_op(A2, B2, 1, indices)
-    v21_2, v22_2, v23_2, v24_2 = mul_op(A2, B2, 2, indices)
-    v31_2, v32_2, v33_2, v34_2 = mul_op(A2, B2, 3, indices)
+    C[1, 1, dest...] += U11_1 * v11_1 + U12_1 * v21_1 + U13_1 * v31_1 + U11_2 * v11_2 + U12_2 * v21_2 + U13_2 * v31_2
+    C[2, 1, dest...] += U21_1 * v11_1 + U22_1 * v21_1 + U23_1 * v31_1 + U21_2 * v11_2 + U22_2 * v21_2 + U23_2 * v31_2
+    C[3, 1, dest...] += U31_1 * v11_1 + U32_1 * v21_1 + U33_1 * v31_1 + U31_2 * v11_2 + U32_2 * v21_2 + U33_2 * v31_2
 
+    C[1, 2, dest...] += U11_1 * v12_1 + U12_1 * v22_1 + U13_1 * v32_1 + U11_2 * v12_2 + U12_2 * v22_2 + U13_2 * v32_2
+    C[2, 2, dest...] += U21_1 * v12_1 + U22_1 * v22_1 + U23_1 * v32_1 + U21_2 * v12_2 + U22_2 * v22_2 + U23_2 * v32_2
+    C[3, 2, dest...] += U31_1 * v12_1 + U32_1 * v22_1 + U33_1 * v32_1 + U31_2 * v12_2 + U32_2 * v22_2 + U33_2 * v32_2
 
-    U11_1 = U1[1, 1, indices...]
-    U12_1 = U1[1, 2, indices...]
-    U13_1 = U1[1, 3, indices...]
-    U21_1 = U1[2, 1, indices...]
-    U22_1 = U1[2, 2, indices...]
-    U23_1 = U1[2, 3, indices...]
-    U31_1 = U1[3, 1, indices...]
-    U32_1 = U1[3, 2, indices...]
-    U33_1 = U1[3, 3, indices...]
+    C[1, 3, dest...] += U11_1 * v13_1 + U12_1 * v23_1 + U13_1 * v33_1 + U11_2 * v13_2 + U12_2 * v23_2 + U13_2 * v33_2
+    C[2, 3, dest...] += U21_1 * v13_1 + U22_1 * v23_1 + U23_1 * v33_1 + U21_2 * v13_2 + U22_2 * v23_2 + U23_2 * v33_2
+    C[3, 3, dest...] += U31_1 * v13_1 + U32_1 * v23_1 + U33_1 * v33_1 + U31_2 * v13_2 + U32_2 * v23_2 + U33_2 * v33_2
 
-    U11_2 = U2[1, 1, indices...]
-    U12_2 = U2[1, 2, indices...]
-    U13_2 = U2[1, 3, indices...]
-    U21_2 = U2[2, 1, indices...]
-    U22_2 = U2[2, 2, indices...]
-    U23_2 = U2[2, 3, indices...]
-    U31_2 = U2[3, 1, indices...]
-    U32_2 = U2[3, 2, indices...]
-    U33_2 = U2[3, 3, indices...]
-
-    C[1, 1, indices...] += U11_1 * v11_1 + U12_1 * v21_1 + U13_1 * v31_1 + U11_2 * v11_2 + U12_2 * v21_2 + U13_2 * v31_2
-    C[2, 1, indices...] += U21_1 * v11_1 + U22_1 * v21_1 + U23_1 * v31_1 + U21_2 * v11_2 + U22_2 * v21_2 + U23_2 * v31_2
-    C[3, 1, indices...] += U31_1 * v11_1 + U32_1 * v21_1 + U33_1 * v31_1 + U31_2 * v11_2 + U32_2 * v21_2 + U33_2 * v31_2
-
-    C[1, 2, indices...] += U11_1 * v12_1 + U12_1 * v22_1 + U13_1 * v32_1 + U11_2 * v12_2 + U12_2 * v22_2 + U13_2 * v32_2
-    C[2, 2, indices...] += U21_1 * v12_1 + U22_1 * v22_1 + U23_1 * v32_1 + U21_2 * v12_2 + U22_2 * v22_2 + U23_2 * v32_2
-    C[3, 2, indices...] += U31_1 * v12_1 + U32_1 * v22_1 + U33_1 * v32_1 + U31_2 * v12_2 + U32_2 * v22_2 + U33_2 * v32_2
-
-    C[1, 3, indices...] += U11_1 * v13_1 + U12_1 * v23_1 + U13_1 * v33_1 + U11_2 * v13_2 + U12_2 * v23_2 + U13_2 * v33_2
-    C[2, 3, indices...] += U21_1 * v13_1 + U22_1 * v23_1 + U23_1 * v33_1 + U21_2 * v13_2 + U22_2 * v23_2 + U23_2 * v33_2
-    C[3, 3, indices...] += U31_1 * v13_1 + U32_1 * v23_1 + U33_1 * v33_1 + U31_2 * v13_2 + U32_2 * v23_2 + U33_2 * v33_2
-
-    C[1, 4, indices...] += U11_1 * v14_1 + U12_1 * v24_1 + U13_1 * v34_1 + U11_2 * v14_2 + U12_2 * v24_2 + U13_2 * v34_2
-    C[2, 4, indices...] += U21_1 * v14_1 + U22_1 * v24_1 + U23_1 * v34_1 + U21_2 * v14_2 + U22_2 * v24_2 + U23_2 * v34_2
-    C[3, 4, indices...] += U31_1 * v14_1 + U32_1 * v24_1 + U33_1 * v34_1 + U31_2 * v14_2 + U32_2 * v24_2 + U33_2 * v34_2
+    C[1, 4, dest...] += U11_1 * v14_1 + U12_1 * v24_1 + U13_1 * v34_1 + U11_2 * v14_2 + U12_2 * v24_2 + U13_2 * v34_2
+    C[2, 4, dest...] += U21_1 * v14_1 + U22_1 * v24_1 + U23_1 * v34_1 + U21_2 * v14_2 + U22_2 * v24_2 + U23_2 * v34_2
+    C[3, 4, dest...] += U31_1 * v14_1 + U32_1 * v24_1 + U33_1 * v34_1 + U31_2 * v14_2 + U32_2 * v24_2 + U33_2 * v34_2
 end
 
 export mul_and_sum!

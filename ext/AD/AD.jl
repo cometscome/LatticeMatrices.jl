@@ -6314,3 +6314,23 @@ function _rev_mul_stAdagstBdag!(
     _should_zero_dC(dCout) && _zero_shadow!(dC_struct)
     return (nothing, nothing, nothing)
 end
+
+# Enzyme's structural shadow of a LatticeMatrix contains cotangents for numeric
+# metadata as well as for `A`; in particular its boundary phases are zeros.
+# Halo exchange must use the primal lattice metadata while writing the shadow
+# storage.
+@inline function _shadow_lattice(shadow::T, primal::T) where {T<:LatticeMatrices.LatticeMatrix_standard}
+    return T(
+        primal.nw, primal.phases, primal.NC1, primal.NC2, primal.gsize,
+        primal.cart, primal.coords, primal.dims, primal.nbr,
+        shadow.A, shadow.buf, shadow.buf_host, shadow.shift_buf_host,
+        primal.mpi_transport,
+        primal.myrank, primal.PN, primal.comm, primal.indexer,
+        shadow.temps, shadow.halo_epoch,
+    )
+end
+
+@inline function _shadow_lattice(shadow::T, primal::T) where {T<:LatticeMatrix_general}
+    storage = _shadow_lattice(shadow.storage, primal.storage)
+    return LatticeMatrices._with_layout(storage, primal.layout)
+end

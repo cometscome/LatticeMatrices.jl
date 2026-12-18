@@ -267,17 +267,29 @@ const shift_5p5D = (0, 0, 0, 0, 1)
 const shift_5m5D = (0, 0, 0, 0, -1)
 
 @inline function _domainwall_half_project_values3(
-    psi1, psi2, psi3, psi4, ::Val{PM}, ::Val{MU},
-) where {PM,MU}
-    if MU == 1
+    psi1, psi2, psi3, psi4, ::Val{PM}, direction,
+) where PM
+    mu = _wilson_axis(direction)
+    if mu == 1
         return psi1 - PM * im * psi4, psi2 - PM * im * psi3
-    elseif MU == 2
+    elseif mu == 2
         return psi1 - PM * psi4, psi2 + PM * psi3
-    elseif MU == 3
+    elseif mu == 3
         return psi1 - PM * im * psi3, psi2 + PM * im * psi4
     else
         return psi1 - PM * psi3, psi2 - PM * psi4
     end
+end
+
+# Fifth-slice neighbors can also be shifted in space or time.
+const _StridedPacked5D = _LayoutArray{T,7,PN,W,L} where {T,PN,W,L<:_PackedLayout}
+@inline function _wilson_source(psi::_StridedPacked5D, x, mu)
+    data, addr = _wilson_planes(psi.data, _packed_site_address(psi, x, 12))
+    return _WilsonSpinorSite(data, addr), ()
+end
+@inline function _wilson_link_site3(U::_StridedPacked4D, x, mu::Int)
+    data, addr = _wilson_planes(U.data, _packed_site_address(U, x, 9))
+    return _WilsonSpinorSite(data, addr), ()
 end
 
 # Project a virtual spinor whose lower and upper chiral components may come
@@ -289,18 +301,33 @@ end
     base_coefficient, low_coefficient, high_coefficient,
     pm, mu,
 )
+    base, b = _wilson_source(psi, base_indices, mu)
+    low, l = _wilson_source(psi, low_indices, mu)
+    high, h = _wilson_source(psi, high_indices, mu)
     @inbounds begin
-        psi1 = base_coefficient * psi[color, 1, base_indices...] +
-               low_coefficient * psi[color, 1, low_indices...]
-        psi2 = base_coefficient * psi[color, 2, base_indices...] +
-               low_coefficient * psi[color, 2, low_indices...]
-        psi3 = base_coefficient * psi[color, 3, base_indices...] +
-               high_coefficient * psi[color, 3, high_indices...]
-        psi4 = base_coefficient * psi[color, 4, base_indices...] +
-               high_coefficient * psi[color, 4, high_indices...]
+        psi1 = base_coefficient * base[color, 1, b...] +
+               low_coefficient * low[color, 1, l...]
+        psi2 = base_coefficient * base[color, 2, b...] +
+               low_coefficient * low[color, 2, l...]
+        psi3 = base_coefficient * base[color, 3, b...] +
+               high_coefficient * high[color, 3, h...]
+        psi4 = base_coefficient * base[color, 4, b...] +
+               high_coefficient * high[color, 4, h...]
     end
     return _domainwall_half_project_values3(
         psi1, psi2, psi3, psi4, pm, mu)
+end
+
+# The adjoint Wilson stage acts on a single slice. Its fifth-direction
+# mixing happens in the subsequent combine kernel.
+@inline function _domainwall_combined_half_project3(
+    psi, color, base_indices, low_indices, high_indices,
+    ::Nothing, ::Nothing, ::Nothing, pm, mu,
+)
+    base, b = _wilson_source(psi, base_indices, mu)
+    @inbounds return _domainwall_half_project_values3(
+        base[color, 1, b...], base[color, 2, b...],
+        base[color, 3, b...], base[color, 4, b...], pm, mu)
 end
 
 # Form the two virtual spinors needed by the adjoint at the same time.  Their
@@ -312,27 +339,30 @@ end
     base_coefficient, low_coefficient, high_coefficient,
     pm, mu,
 )
+    base, b = _wilson_source(psi, base_indices, mu)
+    low, l = _wilson_source(psi, low_indices, mu)
+    high, h = _wilson_source(psi, high_indices, mu)
     @inbounds begin
-        base1 = psi[color, 1, base_indices...]
-        base2 = psi[color, 2, base_indices...]
-        base3 = psi[color, 3, base_indices...]
-        base4 = psi[color, 4, base_indices...]
+        base1 = base[color, 1, b...]
+        base2 = base[color, 2, b...]
+        base3 = base[color, 3, b...]
+        base4 = base[color, 4, b...]
         low1 = base_coefficient * base1 +
-            low_coefficient * psi[color, 1, low_indices...]
+            low_coefficient * low[color, 1, l...]
         low2 = base_coefficient * base2 +
-            low_coefficient * psi[color, 2, low_indices...]
+            low_coefficient * low[color, 2, l...]
         low3 = base_coefficient * base3 +
-            low_coefficient * psi[color, 3, low_indices...]
+            low_coefficient * low[color, 3, l...]
         low4 = base_coefficient * base4 +
-            low_coefficient * psi[color, 4, low_indices...]
+            low_coefficient * low[color, 4, l...]
         high1 = base_coefficient * base1 +
-            high_coefficient * psi[color, 1, high_indices...]
+            high_coefficient * high[color, 1, h...]
         high2 = base_coefficient * base2 +
-            high_coefficient * psi[color, 2, high_indices...]
+            high_coefficient * high[color, 2, h...]
         high3 = base_coefficient * base3 +
-            high_coefficient * psi[color, 3, high_indices...]
+            high_coefficient * high[color, 3, h...]
         high4 = base_coefficient * base4 +
-            high_coefficient * psi[color, 4, high_indices...]
+            high_coefficient * high[color, 4, h...]
     end
     low_half1, low_half2 = _domainwall_half_project_values3(
         low1, low2, low3, low4, pm, mu)
@@ -354,6 +384,7 @@ end
     l31, l32, h31, h32 = _domainwall_paired_half_project3(
         psi, 3, base_indices, low_indices, high_indices,
         base_coefficient, low_coefficient, high_coefficient, pm, mu)
+    U, gauge_indices = _wilson_link_site3(U, gauge_indices, mu)
     @inbounds begin
         U11 = U[1, 1, gauge_indices...]
         U12 = U[1, 2, gauge_indices...]
@@ -394,6 +425,7 @@ end
     l31, l32, h31, h32 = _domainwall_paired_half_project3(
         psi, 3, base_indices, low_indices, high_indices,
         base_coefficient, low_coefficient, high_coefficient, pm, mu)
+    U, gauge_indices = _wilson_link_site3(U, gauge_indices, mu)
     @inbounds begin
         U11 = conj(U[1, 1, gauge_indices...])
         U12 = conj(U[2, 1, gauge_indices...])
@@ -473,6 +505,7 @@ end
     h31, h32 = _domainwall_combined_half_project3(
         psi, 3, base_indices, low_indices, high_indices,
         base_coefficient, low_coefficient, high_coefficient, pm, mu)
+    U, gauge_indices = _wilson_link_site3(U, gauge_indices, mu)
     @inbounds begin
         U11 = U[1, 1, gauge_indices...]
         U12 = U[1, 2, gauge_indices...]
@@ -507,6 +540,7 @@ end
     h31, h32 = _domainwall_combined_half_project3(
         psi, 3, base_indices, low_indices, high_indices,
         base_coefficient, low_coefficient, high_coefficient, pm, mu)
+    U, gauge_indices = _wilson_link_site3(U, gauge_indices, mu)
     @inbounds begin
         U11 = conj(U[1, 1, gauge_indices...])
         U12 = conj(U[2, 1, gauge_indices...])
@@ -594,8 +628,8 @@ end
 @inline function _domainwall_hopping_direction3(
     accumulator, U, psi, indices, low_indices, high_indices,
     shift_plus, shift_minus, base_coefficient, low_coefficient,
-    high_coefficient, ::Val{FORWARD_PM}, ::Val{MU},
-) where {FORWARD_PM,MU}
+    high_coefficient, ::Val{FORWARD_PM}, mu,
+) where FORWARD_PM
     indices_plus = shiftindices(indices, shift_plus)
     indices_minus = shiftindices(indices, shift_minus)
     low_plus = shiftindices(low_indices, shift_plus)
@@ -610,16 +644,16 @@ end
             U, psi, _domainwall_gauge_indices(indices),
             indices_plus, low_plus, high_plus,
             base_coefficient, low_coefficient, high_coefficient,
-            forward_pm, Val(MU)),
-        forward_pm, Val(MU))
+            forward_pm, mu),
+        forward_pm, mu)
     return _wilson_reconstruct_add3(
         accumulator,
         _domainwall_half_matvec_backward3(
             U, psi, _domainwall_gauge_indices(indices_minus),
             indices_minus, low_minus, high_minus,
             base_coefficient, low_coefficient, high_coefficient,
-            backward_pm, Val(MU)),
-        backward_pm, Val(MU))
+            backward_pm, mu),
+        backward_pm, mu)
 end
 
 @inline function _domainwall_hopping_accumulator3(
@@ -627,12 +661,26 @@ end
     base_coefficient, low_coefficient, high_coefficient,
     ::Val{FORWARD_PM},
 ) where FORWARD_PM
-    zero_value = zero(@inbounds psi[1, 1, indices...])
+    zero_value = zero(eltype(psi))
     accumulator = (
         zero_value, zero_value, zero_value, zero_value,
         zero_value, zero_value, zero_value, zero_value,
         zero_value, zero_value, zero_value, zero_value,
     )
+    # On packed fields, unrolling all eight neighbors keeps too many
+    # address calculations live at once. Keep the native fast path below.
+    if psi isa _StridedPacked5D || U1 isa _StridedPacked4D
+        for mu in 1:4
+            U = mu == 1 ? U1 : mu == 2 ? U2 : mu == 3 ? U3 : U4
+            forward = ntuple(d -> Int(d == mu), Val(5))
+            backward = ntuple(d -> -forward[d], Val(5))
+            accumulator = _domainwall_hopping_direction3(
+                accumulator, U, psi, indices, low_indices, high_indices,
+                forward, backward, base_coefficient, low_coefficient,
+                high_coefficient, Val(FORWARD_PM), mu)
+        end
+        return accumulator
+    end
     accumulator = _domainwall_hopping_direction3(
         accumulator, U1, psi, indices, low_indices, high_indices,
         shift_1p5D, shift_1m5D, base_coefficient, low_coefficient,
@@ -651,83 +699,6 @@ end
         high_coefficient, Val(FORWARD_PM), Val(4))
 end
 
-# Apply only the four-dimensional Wilson hopping term to one fifth slice.
-# Unlike `_domainwall_hopping_accumulator3`, this does not construct a virtual
-# spinor from neighbouring fifth slices.  The two-stage adjoint stores this
-# result once and lets a second, cheap kernel perform the fifth-direction
-# mixing, matching Grid's DW^dag -> MeooeDag5D decomposition.
-@inline function _domainwall_wilson_half_matvec_backward3(
-    U, psi, gauge_indices, source_indices, pm, mu,
-)
-    h11, h12 = _wilson_half_project3(psi, 1, source_indices, pm, mu)
-    h21, h22 = _wilson_half_project3(psi, 2, source_indices, pm, mu)
-    h31, h32 = _wilson_half_project3(psi, 3, source_indices, pm, mu)
-    @inbounds begin
-        U11 = conj(U[1, 1, gauge_indices...])
-        U12 = conj(U[2, 1, gauge_indices...])
-        U13 = conj(U[3, 1, gauge_indices...])
-        U21 = conj(U[1, 2, gauge_indices...])
-        U22 = conj(U[2, 2, gauge_indices...])
-        U23 = conj(U[3, 2, gauge_indices...])
-        U31 = conj(U[1, 3, gauge_indices...])
-        U32 = conj(U[2, 3, gauge_indices...])
-        U33 = conj(U[3, 3, gauge_indices...])
-    end
-    return (
-        muladdmulti(U11, h11, U12, h21, U13, h31),
-        muladdmulti(U11, h12, U12, h22, U13, h32),
-        muladdmulti(U21, h11, U22, h21, U23, h31),
-        muladdmulti(U21, h12, U22, h22, U23, h32),
-        muladdmulti(U31, h11, U32, h21, U33, h31),
-        muladdmulti(U31, h12, U32, h22, U33, h32),
-    )
-end
-
-@inline function _domainwall_wilson_hopping_direction3(
-    accumulator, U, psi, indices, shift_plus, shift_minus,
-    ::Val{FORWARD_PM}, ::Val{MU},
-) where {FORWARD_PM,MU}
-    indices_plus = shiftindices(indices, shift_plus)
-    indices_minus = shiftindices(indices, shift_minus)
-    forward_pm = Val(FORWARD_PM)
-    backward_pm = Val(-FORWARD_PM)
-    accumulator = _wilson_reconstruct_add3(
-        accumulator,
-        _wilson_half_matvec_forward3(
-            U, psi, _domainwall_gauge_indices(indices), indices_plus,
-            forward_pm, Val(MU)),
-        forward_pm, Val(MU))
-    return _wilson_reconstruct_add3(
-        accumulator,
-        _domainwall_wilson_half_matvec_backward3(
-            U, psi, _domainwall_gauge_indices(indices_minus), indices_minus,
-            backward_pm, Val(MU)),
-        backward_pm, Val(MU))
-end
-
-@inline function _domainwall_wilson_hopping_accumulator3(
-    U1, U2, U3, U4, psi, indices, ::Val{FORWARD_PM},
-) where FORWARD_PM
-    zero_value = zero(@inbounds psi[1, 1, indices...])
-    accumulator = (
-        zero_value, zero_value, zero_value, zero_value,
-        zero_value, zero_value, zero_value, zero_value,
-        zero_value, zero_value, zero_value, zero_value,
-    )
-    accumulator = _domainwall_wilson_hopping_direction3(
-        accumulator, U1, psi, indices, shift_1p5D, shift_1m5D,
-        Val(FORWARD_PM), Val(1))
-    accumulator = _domainwall_wilson_hopping_direction3(
-        accumulator, U2, psi, indices, shift_2p5D, shift_2m5D,
-        Val(FORWARD_PM), Val(2))
-    accumulator = _domainwall_wilson_hopping_direction3(
-        accumulator, U3, psi, indices, shift_3p5D, shift_3m5D,
-        Val(FORWARD_PM), Val(3))
-    return _domainwall_wilson_hopping_direction3(
-        accumulator, U4, psi, indices, shift_4p5D, shift_4m5D,
-        Val(FORWARD_PM), Val(4))
-end
-
 @inline function _write_domainwall_forward_result3!(
     C, psi, indices, indices_5p, indices_5m, hopping,
     diagonal_coefficient, fifth_coefficient, scale, mass,
@@ -738,44 +709,22 @@ end
     diagonal = scale * (one(kappa) + diagonal_coefficient / (2 * kappa))
     fifth = scale * (fifth_coefficient / (2 * kappa) - one(kappa))
     hopping_coefficient = -scale * (one(kappa) / 2)
-    @inbounds begin
-        C[1, 1, indices...] = diagonal * psi[1, 1, indices...] +
-            fifth * boundary_5m * psi[1, 1, indices_5m...] +
-            hopping_coefficient * hopping[1]
-        C[1, 2, indices...] = diagonal * psi[1, 2, indices...] +
-            fifth * boundary_5m * psi[1, 2, indices_5m...] +
-            hopping_coefficient * hopping[2]
-        C[1, 3, indices...] = diagonal * psi[1, 3, indices...] +
-            fifth * boundary_5p * psi[1, 3, indices_5p...] +
-            hopping_coefficient * hopping[3]
-        C[1, 4, indices...] = diagonal * psi[1, 4, indices...] +
-            fifth * boundary_5p * psi[1, 4, indices_5p...] +
-            hopping_coefficient * hopping[4]
-        C[2, 1, indices...] = diagonal * psi[2, 1, indices...] +
-            fifth * boundary_5m * psi[2, 1, indices_5m...] +
-            hopping_coefficient * hopping[5]
-        C[2, 2, indices...] = diagonal * psi[2, 2, indices...] +
-            fifth * boundary_5m * psi[2, 2, indices_5m...] +
-            hopping_coefficient * hopping[6]
-        C[2, 3, indices...] = diagonal * psi[2, 3, indices...] +
-            fifth * boundary_5p * psi[2, 3, indices_5p...] +
-            hopping_coefficient * hopping[7]
-        C[2, 4, indices...] = diagonal * psi[2, 4, indices...] +
-            fifth * boundary_5p * psi[2, 4, indices_5p...] +
-            hopping_coefficient * hopping[8]
-        C[3, 1, indices...] = diagonal * psi[3, 1, indices...] +
-            fifth * boundary_5m * psi[3, 1, indices_5m...] +
-            hopping_coefficient * hopping[9]
-        C[3, 2, indices...] = diagonal * psi[3, 2, indices...] +
-            fifth * boundary_5m * psi[3, 2, indices_5m...] +
-            hopping_coefficient * hopping[10]
-        C[3, 3, indices...] = diagonal * psi[3, 3, indices...] +
-            fifth * boundary_5p * psi[3, 3, indices_5p...] +
-            hopping_coefficient * hopping[11]
-        C[3, 4, indices...] = diagonal * psi[3, 4, indices...] +
-            fifth * boundary_5p * psi[3, 4, indices_5p...] +
-            hopping_coefficient * hopping[12]
-    end
+    # Reuse the site address for all twelve spin-color components.
+    center, x = _wilson_source(psi, indices, Val(0))
+    lower, xm = _wilson_source(psi, indices_5m, Val(5))
+    upper, xp = _wilson_source(psi, indices_5p, Val(5))
+    out, dest = _wilson_source(C, indices, Val(0))
+    ntuple(@inline(i -> begin
+        color = div(i - 1, 4) + 1
+        spin = mod(i - 1, 4) + 1
+        @inbounds begin
+            neighbor = spin <= 2 ? fifth * boundary_5m * lower[color, spin, xm...] :
+                                   fifth * boundary_5p * upper[color, spin, xp...]
+            out[color, spin, dest...] = diagonal * center[color, spin, x...] +
+                neighbor + hopping_coefficient * hopping[i]
+        end
+        nothing
+    end), Val(12))
     return nothing
 end
 
@@ -801,7 +750,7 @@ end
     return nothing
 end
 
-function kernel_D5DW_GeneralizedDomainwallOperator5D!(
+@inline function kernel_D5DW_GeneralizedDomainwallOperator5D!(
     i, C, U1, U2, U3, U4, mass, wilson_params, psi,
     a, b, c, ::Val{3}, ::Val{nw}, dindexer, ::Val{L5},
 ) where {nw,L5}
@@ -842,7 +791,7 @@ end
 
 end
 
-function kernel_D5DW_MobiusDomainwallOperator5D!(
+@inline function kernel_D5DW_MobiusDomainwallOperator5D!(
     i, C, U1, U2, U3, U4, mass, wilson_params, psi,
     ::Val{3}, ::Val{nw}, dindexer, ::Val{L5},
     coeff_plus, coeff_minus,
@@ -1371,42 +1320,26 @@ end
 )
     diagonal = one(kappa) / (2 * kappa)
     hopping_coefficient = -(one(kappa) / 2)
-    @inbounds begin
-        destination[1, 1, indices...] = diagonal * psi[1, 1, indices...] +
-            hopping_coefficient * hopping[1]
-        destination[1, 2, indices...] = diagonal * psi[1, 2, indices...] +
-            hopping_coefficient * hopping[2]
-        destination[1, 3, indices...] = diagonal * psi[1, 3, indices...] +
-            hopping_coefficient * hopping[3]
-        destination[1, 4, indices...] = diagonal * psi[1, 4, indices...] +
-            hopping_coefficient * hopping[4]
-        destination[2, 1, indices...] = diagonal * psi[2, 1, indices...] +
-            hopping_coefficient * hopping[5]
-        destination[2, 2, indices...] = diagonal * psi[2, 2, indices...] +
-            hopping_coefficient * hopping[6]
-        destination[2, 3, indices...] = diagonal * psi[2, 3, indices...] +
-            hopping_coefficient * hopping[7]
-        destination[2, 4, indices...] = diagonal * psi[2, 4, indices...] +
-            hopping_coefficient * hopping[8]
-        destination[3, 1, indices...] = diagonal * psi[3, 1, indices...] +
-            hopping_coefficient * hopping[9]
-        destination[3, 2, indices...] = diagonal * psi[3, 2, indices...] +
-            hopping_coefficient * hopping[10]
-        destination[3, 3, indices...] = diagonal * psi[3, 3, indices...] +
-            hopping_coefficient * hopping[11]
-        destination[3, 4, indices...] = diagonal * psi[3, 4, indices...] +
-            hopping_coefficient * hopping[12]
-    end
+    center, x = _wilson_source(psi, indices, Val(0))
+    out, dest = _wilson_source(destination, indices, Val(0))
+    ntuple(@inline(i -> begin
+        color = div(i - 1, 4) + 1
+        spin = mod(i - 1, 4) + 1
+        @inbounds out[color, spin, dest...] = diagonal * center[color, spin, x...] +
+            hopping_coefficient * hopping[i]
+        nothing
+    end), Val(12))
     return nothing
 end
 
-function kernel_domainwall_wilson_adjoint_stage3!(
+@inline function kernel_domainwall_wilson_adjoint_stage3!(
     site, destination, U1, U2, U3, U4, kappa, psi,
     ::Val{nw}, indexer,
 ) where nw
     indices = delinearize(indexer, site, nw)
-    hopping = _domainwall_wilson_hopping_accumulator3(
-        U1, U2, U3, U4, psi, indices, Val(1))
+    hopping = _domainwall_hopping_accumulator3(
+        U1, U2, U3, U4, psi, indices, indices, indices,
+        nothing, nothing, nothing, Val(1))
     _write_domainwall_wilson_adjoint_stage3!(
         destination, psi, indices, hopping, kappa)
     return nothing
@@ -1438,23 +1371,17 @@ end
     same = scale * diagonal_coefficient
     plus = boundary_plus * scale_plus
     minus = boundary_minus * scale_minus
-    @inbounds if spin <= 2
-        destination[color, spin, indices...] =
-            scale * psi[color, spin, indices...] +
-            same * wilson_adjoint[color, spin, indices...] +
-            plus * (
-                fifth_plus_coefficient *
-                    wilson_adjoint[color, spin, indices_plus...] -
-                psi[color, spin, indices_plus...])
-    else
-        destination[color, spin, indices...] =
-            scale * psi[color, spin, indices...] +
-            same * wilson_adjoint[color, spin, indices...] +
-            minus * (
-                fifth_minus_coefficient *
-                    wilson_adjoint[color, spin, indices_minus...] -
-                psi[color, spin, indices_minus...])
-    end
+    neighbor = spin <= 2 ? indices_plus : indices_minus
+    boundary = spin <= 2 ? plus : minus
+    fifth = spin <= 2 ? fifth_plus_coefficient : fifth_minus_coefficient
+    center, x = _wilson_source(psi, indices, Val(0))
+    adjacent, y = _wilson_source(psi, neighbor, Val(5))
+    wilson, wx = _wilson_source(wilson_adjoint, indices, Val(0))
+    shifted, wy = _wilson_source(wilson_adjoint, neighbor, Val(5))
+    out, dest = _wilson_source(destination, indices, Val(0))
+    @inbounds out[color, spin, dest...] =
+        scale * center[color, spin, x...] + same * wilson[color, spin, wx...] +
+        boundary * (fifth * shifted[color, spin, wy...] - adjacent[color, spin, y...])
     return nothing
 end
 

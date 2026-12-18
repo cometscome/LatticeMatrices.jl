@@ -9,21 +9,6 @@ import LatticeMatrices: WilsonDiracOperator4D, mark_halo_dirty!,
     return shadow isa WilsonDiracOperator4D ? shadow : nothing
 end
 
-# Enzyme's structural shadow of a LatticeMatrix contains cotangents for numeric
-# metadata as well as for `A`; in particular its boundary phases are zeros.
-# Halo exchange must use the primal lattice metadata while writing the shadow
-# storage.
-@inline function _wilson_shadow_lattice(shadow::T, primal::T) where {T<:LatticeMatrix}
-    return T(
-        primal.nw, primal.phases, primal.NC1, primal.NC2, primal.gsize,
-        primal.cart, primal.coords, primal.dims, primal.nbr,
-        shadow.A, shadow.buf, shadow.buf_host, shadow.shift_buf_host,
-        primal.mpi_transport,
-        primal.myrank, primal.PN, primal.comm, primal.indexer,
-        shadow.temps, shadow.halo_epoch,
-    )
-end
-
 @inline function _kernel_wilson_link_pullback_direction!(
     dU, dresult, psi, indices, indices_plus, coefficient,
     ::Val{NC}, op_plus, op_minus,
@@ -124,7 +109,7 @@ function ER.reverse(
     # explicitly because lower-level Enzyme rules write shadow arrays directly
     # and therefore do not advance their halo epoch.
     zero_halo_region!(dresult)
-    set_halo!(_wilson_shadow_lattice(dresult, result.val))
+    set_halo!(_shadow_lattice(dresult, result.val))
 
     operator_shadow = _wilson_operator_shadow(operator)
     if operator_shadow !== nothing

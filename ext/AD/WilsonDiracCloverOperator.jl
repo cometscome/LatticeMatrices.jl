@@ -298,7 +298,7 @@ function ER.reverse(
     dresult isa LatticeMatrix || return (nothing, nothing, nothing)
 
     zero_halo_region!(dresult)
-    set_halo!(_wilson_shadow_lattice(dresult, result.val))
+    set_halo!(_shadow_lattice(dresult, result.val))
 
     primal = operator.val
     operator_shadow = _clover_operator_shadow(operator)
@@ -399,7 +399,7 @@ function ER.reverse(
     end
 
     zero_halo_region!(dresult)
-    set_halo!(_wilson_shadow_lattice(dresult, result.val))
+    set_halo!(_shadow_lattice(dresult, result.val))
 
     dU = (
         _explicit_clover_link_shadow(U1),

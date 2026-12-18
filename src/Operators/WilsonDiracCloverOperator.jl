@@ -118,6 +118,12 @@ end
     return nothing
 end
 
+@inline _clover_link_site3(U, x) = _WilsonSpinorSite(U.data, _packed_site_address(U, x, 9))
+@inline _clover_load_matrix3(U::_StridedPacked4D, x) =
+    _clover_load_matrix3(_clover_link_site3(U, x), ())
+@inline _clover_load_adjoint_matrix3(U::_StridedPacked4D, x) =
+    _clover_load_adjoint_matrix3(_clover_link_site3(U, x), ())
+
 @inline function _clover_load_matrix3(U, x)
     @inbounds return (
         U[1, 1, x...], U[1, 2, x...], U[1, 3, x...],

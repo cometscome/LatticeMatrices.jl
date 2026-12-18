@@ -130,43 +130,53 @@ const hisq_long_shifts_m = (
     (0, 0, 0, -3),
 )
 
+# One- and three-link hops may land in any layer of the halo. Compute the
+# site address once before reading the three colors or the nine link entries.
+@inline _hisq_site3(A, x, count) = (A, x)
+@inline _hisq_site3(A::_StridedPacked4D, x, count) =
+    (_WilsonSpinorSite(A.data, _packed_site_address(A, x, count)), ())
+
 # Compute all three output colors together so that each neighboring staggered
 # vector is loaded only once.  Keeping the specialization on Val{3} preserves
 # the generic-color implementation and the LatticeMatrix memory layout.
 @inline function _hisq_direction_matvec3(U, psi, x, xplus, xminus)
+    plus, xp = _hisq_site3(psi, xplus, 3)
+    minus, xm = _hisq_site3(psi, xminus, 3)
+    forward, xf = _hisq_site3(U, x, 9)
+    backward, xb = _hisq_site3(U, xminus, 9)
     @inbounds begin
-        psi_plus_1 = psi[1, 1, xplus...]
-        psi_plus_2 = psi[2, 1, xplus...]
-        psi_plus_3 = psi[3, 1, xplus...]
-        psi_minus_1 = psi[1, 1, xminus...]
-        psi_minus_2 = psi[2, 1, xminus...]
-        psi_minus_3 = psi[3, 1, xminus...]
+        psi_plus_1 = plus[1, 1, xp...]
+        psi_plus_2 = plus[2, 1, xp...]
+        psi_plus_3 = plus[3, 1, xp...]
+        psi_minus_1 = minus[1, 1, xm...]
+        psi_minus_2 = minus[2, 1, xm...]
+        psi_minus_3 = minus[3, 1, xm...]
 
         forward_1 = muladdmulti(
-            U[1, 1, x...], psi_plus_1,
-            U[1, 2, x...], psi_plus_2,
-            U[1, 3, x...], psi_plus_3)
+            forward[1, 1, xf...], psi_plus_1,
+            forward[1, 2, xf...], psi_plus_2,
+            forward[1, 3, xf...], psi_plus_3)
         forward_2 = muladdmulti(
-            U[2, 1, x...], psi_plus_1,
-            U[2, 2, x...], psi_plus_2,
-            U[2, 3, x...], psi_plus_3)
+            forward[2, 1, xf...], psi_plus_1,
+            forward[2, 2, xf...], psi_plus_2,
+            forward[2, 3, xf...], psi_plus_3)
         forward_3 = muladdmulti(
-            U[3, 1, x...], psi_plus_1,
-            U[3, 2, x...], psi_plus_2,
-            U[3, 3, x...], psi_plus_3)
+            forward[3, 1, xf...], psi_plus_1,
+            forward[3, 2, xf...], psi_plus_2,
+            forward[3, 3, xf...], psi_plus_3)
 
         backward_1 = muladdmulti(
-            conj(U[1, 1, xminus...]), psi_minus_1,
-            conj(U[2, 1, xminus...]), psi_minus_2,
-            conj(U[3, 1, xminus...]), psi_minus_3)
+            conj(backward[1, 1, xb...]), psi_minus_1,
+            conj(backward[2, 1, xb...]), psi_minus_2,
+            conj(backward[3, 1, xb...]), psi_minus_3)
         backward_2 = muladdmulti(
-            conj(U[1, 2, xminus...]), psi_minus_1,
-            conj(U[2, 2, xminus...]), psi_minus_2,
-            conj(U[3, 2, xminus...]), psi_minus_3)
+            conj(backward[1, 2, xb...]), psi_minus_1,
+            conj(backward[2, 2, xb...]), psi_minus_2,
+            conj(backward[3, 2, xb...]), psi_minus_3)
         backward_3 = muladdmulti(
-            conj(U[1, 3, xminus...]), psi_minus_1,
-            conj(U[2, 3, xminus...]), psi_minus_2,
-            conj(U[3, 3, xminus...]), psi_minus_3)
+            conj(backward[1, 3, xb...]), psi_minus_1,
+            conj(backward[2, 3, xb...]), psi_minus_2,
+            conj(backward[3, 3, xb...]), psi_minus_3)
     end
     return forward_1 - backward_1,
         forward_2 - backward_2,

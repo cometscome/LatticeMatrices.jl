@@ -1,6 +1,6 @@
 import LatticeMatrices: HISQDiracCache4D,
     hisq_project_u3!, hisq_naik_links!, mul_cached_hisq!,
-    mark_halo_dirty!, HaloEpoch, _record_hisq_cache_state!,
+    mark_halo_dirty!, hisq_link_pullback!, _record_hisq_cache_state!,
     _hisq_project_un_pullback_accumulate!
 
 @inline function _kernel_hisq_naik_pullback!(
@@ -111,7 +111,7 @@ function _hisq_naik_pullback!(dinput, dlong, reunitarized_links, long_links)
             "hisq_naik_links! output shadow must contain four lattice fields"))
     for mu in 1:4
         zero_halo_region!(dlong[mu])
-        set_halo!(_staggered_shadow_lattice(dlong[mu], long_links[mu]))
+        set_halo!(_shadow_lattice(dlong[mu], long_links[mu]))
     end
 
     if dinput isa Union{AbstractVector,Tuple}
@@ -132,50 +132,6 @@ function _hisq_naik_pullback!(dinput, dlong, reunitarized_links, long_links)
     for link in dlong
         _zero_shadow!(link)
         zero_halo_region!(link)
-    end
-    return nothing
-end
-
-@inline function _hisq_cache_scratch_lattice(
-    array, primal::T,
-) where {T<:LatticeMatrix}
-    return T(
-        primal.nw, primal.phases, primal.NC1, primal.NC2, primal.gsize,
-        primal.cart, primal.coords, primal.dims, primal.nbr,
-        array, primal.buf, primal.buf_host, primal.shift_buf_host,
-        primal.mpi_transport,
-        primal.myrank, primal.PN, primal.comm, primal.indexer,
-        primal.temps, HaloEpoch(),
-    )
-end
-
-function _reserve_hisq_cache_vector_scratch(fields)
-    blocks = ntuple(mu -> get_block(fields[mu].temps), Val(4))
-    scratch = ntuple(
-        mu -> _hisq_cache_scratch_lattice(blocks[mu][1], fields[mu]),
-        Val(4))
-    indices = ntuple(mu -> blocks[mu][2], Val(4))
-    return scratch, indices
-end
-
-function _reserve_hisq_cache_pullback_scratch(cache::HISQDiracCache4D)
-    dFat, fat_indices = _reserve_hisq_cache_vector_scratch(cache.fat_links)
-    dLong, long_indices = _reserve_hisq_cache_vector_scratch(cache.long_links)
-    dReunit, reunit_indices =
-        _reserve_hisq_cache_vector_scratch(cache.reunitarized_links)
-    return (dFat, dLong, dReunit),
-           (fat_indices, long_indices, reunit_indices)
-end
-
-function _release_hisq_cache_pullback_scratch!(
-    cache::HISQDiracCache4D, indices,
-)
-    collections = (
-        cache.fat_links, cache.long_links, cache.reunitarized_links)
-    for collection_index in 1:3, mu in 1:4
-        unused!(
-            collections[collection_index][mu].temps,
-            indices[collection_index][mu])
     end
     return nothing
 end
@@ -213,19 +169,20 @@ function ER.augmented_primal(
     all_links_active = all(link -> link isa LatticeMatrix, link_shadows)
     any_link_active == all_links_active || throw(ArgumentError(
         "mul_cached_hisq! requires all four thin links to be active together"))
-    scratch_tape = all_links_active ?
-        _reserve_hisq_cache_pullback_scratch(cache.val) : nothing
+    # No scratch fields cross the Enzyme tape. The core pullback borrows
+    # layout-aware scratch only during reverse and releases it in a finally.
+    tape = nothing
 
     primal = ER.needs_primal(cfg) ? primal_return : nothing
     shadow = ER.needs_shadow(cfg) ? _getshadow(result.dval) : nothing
-    RetT = ER.augmented_rule_return_type(cfg, RT, scratch_tape)
-    return RetT(primal, shadow, scratch_tape)
+    RetT = ER.augmented_rule_return_type(cfg, RT, tape)
+    return RetT(primal, shadow, tape)
 end
 
 function ER.reverse(
     cfg::ER.RevConfig,
     ::ER.Const{typeof(mul_cached_hisq!)},
-    dresult_out, scratch_tape,
+    dresult_out, tape,
     result::ER.Annotation{<:LatticeMatrix},
     cache::ER.Annotation{<:HISQDiracCache4D},
     U1::ER.Annotation{<:LatticeMatrix},
@@ -237,14 +194,12 @@ function ER.reverse(
     dresult = _getshadow_out(dresult_out, result)
     dresult isa LatticeMatrix || (dresult = _getshadow(result.dval))
     if !(dresult isa LatticeMatrix)
-        scratch_tape === nothing ||
-            _release_hisq_cache_pullback_scratch!(
-                cache.val, scratch_tape[2])
         return (nothing, nothing, nothing, nothing, nothing, nothing, nothing)
     end
 
     zero_halo_region!(dresult)
-    set_halo!(_staggered_shadow_lattice(dresult, result.val))
+    cotangent = _shadow_lattice(dresult, result.val)
+    set_halo!(cotangent)
 
     dU = (
         _explicit_hisq_link_shadow(U1),
@@ -257,65 +212,7 @@ function ER.reverse(
     primal = cache.val
 
     if links_active
-        for mu in 1:4
-            dU[mu].A === U[mu].A && throw(ArgumentError(
-                "mul_cached_hisq! thin-link shadow aliases its primal link"))
-        end
-
-        (dFat, dLong, dReunit), scratch_indices = scratch_tape
-        for fields in (dFat, dLong, dReunit), field in fields
-            _zero_shadow!(field)
-            zero_halo_region!(field)
-        end
-
-        operator = primal.operator
-        fat_coefficient = one(operator.mass) / 2
-        long_coefficient =
-            -(one(operator.naik_epsilon) + operator.naik_epsilon) / 48
-        JACC.parallel_for(
-            prod(result.val.PN), _kernel_hisq_link_pullback!,
-            dFat[1].A, dFat[2].A, dFat[3].A, dFat[4].A,
-            dLong[1].A, dLong[2].A, dLong[3].A, dLong[4].A,
-            dresult.A, psi.val.A, fat_coefficient, long_coefficient,
-            Val(result.val.NC1), Val(result.val.nw), result.val.indexer,
-            result.val.coords, result.val.PN,
-        )
-        mark_halo_dirty!.(dFat)
-        mark_halo_dirty!.(dLong)
-
-        _hisq_naik_pullback!(
-            dReunit, dLong, primal.reunitarized_links, primal.long_links)
-
-        real_type = typeof(real(zero(eltype(U1.val.A))))
-        epsilon = convert(real_type, operator.naik_epsilon)
-        level2_coefficients = (
-            one(real_type) + epsilon / 8,
-            one(real_type) / 16,
-            one(real_type) / 64,
-            one(real_type) / 384,
-            -one(real_type) / 8,
-        )
-        _hisq_fat7_pullback!(
-            dReunit, dFat, primal.reunitarized_links, primal.fat_links,
-            level2_coefficients, "mul_cached_hisq! level-2 Fat7")
-
-        # dFat has been consumed and cleared above, so reuse it for the
-        # level-1-link cotangent produced by the projection pullback.
-        _hisq_project_un_pullback!(
-            dFat, dReunit, primal.level1_links)
-
-        level1_coefficients = (
-            one(real_type) / 8,
-            one(real_type) / 16,
-            one(real_type) / 64,
-            one(real_type) / 384,
-            zero(real_type),
-        )
-        _hisq_fat7_pullback!(
-            dU, dFat, U, primal.level1_links,
-            level1_coefficients, "mul_cached_hisq! level-1 Fat7")
-
-        _release_hisq_cache_pullback_scratch!(primal, scratch_indices)
+        hisq_link_pullback!(dU, primal, U, cotangent, psi.val)
     end
 
     dpsi = hasproperty(psi, :dval) ? _getshadow(psi.dval) : nothing

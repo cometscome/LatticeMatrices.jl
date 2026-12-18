@@ -1,3 +1,5 @@
+using Random: MersenneTwister
+
 function _clover_test_shift(x, direction, amount, lattice_size)
     return ntuple(d -> d == direction ? mod1(x[d] + amount, lattice_size[d]) : x[d], 4)
 end
@@ -236,6 +238,45 @@ function wilson_clover_tests()
         analytic_directional = real(sum(
             dot(dlinks[mu], directions[mu]) for mu in 1:4))
         @test analytic_directional ≈ finite_difference atol=3e-6 rtol=3e-7
+    end
+
+    @testset "SU(3) clover staples in all four link directions" begin
+        # Test the field-strength pullback independently of the Wilson term.
+        # Start at a nonzero gradient and perturb both orientations of every
+        # plane, including links across the process boundary.
+        rng = MersenneTwister(731)
+        dims = (4, 4, 4, 2 * nprocs)
+        grid = (1, 1, 1, nprocs)
+        matrix_field() = randn(rng, ComplexF64, 3, 3, dims...)
+        links3 = [matrix_field() for _ in 1:4]
+        weights = [matrix_field() for _ in 1:6]
+        initial = [matrix_field() for _ in 1:4]
+        function pullback(link_layout, weight_layout, output_layout)
+            fields(arrays, layout) = [LatticeMatrix(a, 4, grid; nw=1, layout) for a in arrays]
+            U = fields(links3, link_layout)
+            dF = fields(weights, weight_layout)
+            dU = fields(initial, output_layout)
+            foreach(ensure_halo!, U)
+            foreach(ensure_halo!, dF)
+            LatticeMatrices._clover_links_pullback!(dU, U, dF, U[1])
+            return map(gather_and_bcast_matrix, dU)
+        end
+        native = pullback(nothing, nothing, nothing)
+        packed = pullback(EvenOddLayout(), BlockedLayout{4}(), SplitComplexLayout{4}())
+
+        loss(links) = sum(real(dot(w, f)) for (w, f) in
+                          zip(weights, _clover_test_field_strength(links)))
+        step = 1e-5
+        for mu in 1:4
+            direction = matrix_field()
+            plus, minus = copy(links3), copy(links3)
+            plus[mu] = links3[mu] + step * direction
+            minus[mu] = links3[mu] - step * direction
+            numerical = (loss(plus) - loss(minus)) / (2step)
+            @test packed[mu] ≈ native[mu] rtol=1e-12
+            gradient = native[mu] - initial[mu]
+            @test real(dot(gradient, direction)) ≈ numerical atol=1e-7 rtol=1e-8
+        end
     end
 
     @testset "Wilson and unit-gauge limits" begin

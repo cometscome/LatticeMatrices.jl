@@ -29,26 +29,6 @@ end
 end
 @inline _wilson_planes(data, addr) = (data, addr)
 
-# Apply each link entry to both projected spins while the real and imaginary
-# accumulators are live. Keep the contraction order of _wilson_pair_muladd.
-@inline function _split_pair_fma(u, h, acc)
-    a, b = real(u), imag(u)
-    x, y = h
-    return (
-        fma(b, -imag(x), muladd(a, real(x), acc[1])),
-        fma(b, -imag(y), muladd(a, real(y), acc[2])),
-        fma(b,  real(x), muladd(a, imag(x), acc[3])),
-        fma(b,  real(y), muladd(a, imag(y), acc[4])),
-    )
-end
-
-@inline function _split_pair_dot(row, h1, h2, h3)
-    acc = _split_pair_fma(row[1], h1, (0.0, 0.0, 0.0, 0.0))
-    acc = _split_pair_fma(row[2], h2, acc)
-    r1, r2, i1, i2 = _split_pair_fma(row[3], h3, acc)
-    return complex(r1, i1), complex(r2, i2)
-end
-
 # On the Threads backend reinterpretation wraps the dense host allocation.
 # Use constant strides in the two CPU projection paths. On devices keep a
 # single instruction stream even for warps that straddle a face.
@@ -79,18 +59,11 @@ end
     addr = _wilson_address(psi, source, Val(12), mu)
     h1, h2, h3 = _split_project(psi.data, addr, pm, mu)
     data, pos = _wilson_planes(_wilson_link(U, link, mu)...)
-    # Pack both spins into CPU vector registers. On the GPU, each thread
-    # keeps four independent scalar accumulators for a row.
-    if _split_on_host(psi.data)
-        a, b, c = _wilson_pair_matvec3(data, pos, adj,
-            _wilson_spin_pair(h1...), _wilson_spin_pair(h2...), _wilson_spin_pair(h3...))
-        return (_wilson_unpack_pair(a)..., _wilson_unpack_pair(b)..., _wilson_unpack_pair(c)...)
-    end
-    return (
-        _split_pair_dot(_wilson_link_row3(data, pos, 1, adj), h1, h2, h3)...,
-        _split_pair_dot(_wilson_link_row3(data, pos, 2, adj), h1, h2, h3)...,
-        _split_pair_dot(_wilson_link_row3(data, pos, 3, adj), h1, h2, h3)...,
-    )
+    p1, p2, p3 = _wilson_spin_pair(h1...), _wilson_spin_pair(h2...), _wilson_spin_pair(h3...)
+    a = _wilson_pair_dot(_wilson_link_row3(data, pos, 1, adj)..., p1, p2, p3)
+    b = _wilson_pair_dot(_wilson_link_row3(data, pos, 2, adj)..., p1, p2, p3)
+    c = _wilson_pair_dot(_wilson_link_row3(data, pos, 3, adj)..., p1, p2, p3)
+    return (_wilson_unpack_pair(a)..., _wilson_unpack_pair(b)..., _wilson_unpack_pair(c)...)
 end
 
 @inline function _write_wilson_result3!(

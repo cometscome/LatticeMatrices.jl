@@ -137,7 +137,10 @@ function wilson_halfspin_tests()
         links = zeros(ComplexF64, 3, 3, 2)
         links[:, :, 2] .= [u[1] u[2] u[3]; x[1] x[2] x[3]; y[1] y[2] y[3]]
         for adj in (false, true)
-            rows = LatticeMatrices._wilson_pair_matvec3(links, 9, Val(adj), h...)
+            rows = ntuple(3) do i
+                row = LatticeMatrices._wilson_link_row3(links, 9, i, Val(adj))
+                LatticeMatrices._wilson_pair_dot(row..., h...)
+            end
             values = map(LatticeMatrices._wilson_unpack_pair, rows)
             U = adj ? links[:, :, 2]' : links[:, :, 2]
             @test map(first, values) == Tuple(U * collect(x))

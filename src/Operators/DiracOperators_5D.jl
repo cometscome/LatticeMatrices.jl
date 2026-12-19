@@ -1446,6 +1446,9 @@ end
 end
 
 
+# In both SU(3) adjoints an explicit launch spec passes the arguments
+# separately to JACC. Bundling them can cause substantial stack traffic in
+# the fifth-dimension combine kernel. Each stage needs its own launch size.
 function LinearAlgebra.mul!(C::TC,
     Dirac::Adjoint_D5DW_MobiusDomainwallOperator5D{TD}, ψ::Tp) where {
     T1,AT1,NC1,nw,DI,T,L5,
@@ -1472,11 +1475,11 @@ function LinearAlgebra.mul!(C::TC,
         scratch = _domainwall_scratch_lattice(scratch_array, ψ)
         try
             scratch_data = get_matrix(scratch)
-            _parallel_for_mutating!(scratch,
+            _parallel_for_mutating!(scratch, JACC.launch_spec(),
                 prod(C.PN), kernel_domainwall_wilson_adjoint_stage3!,
                 scratch_data, U1, U2, U3, U4,
                 wilson_params.κ_wilson, ψdata, Val(nw), C.indexer)
-            _parallel_for_mutating!(C,
+            _parallel_for_mutating!(C, JACC.launch_spec(),
                 _domainwall_combine_count(C), kernel_domainwall_mobius_adjoint_combine3!,
                 Cdata, scratch_data, ψdata, mass,
                 coeff_plus, coeff_minus, Val(nw), C.indexer, Val(L5))
@@ -1546,11 +1549,11 @@ function LinearAlgebra.mul!(C::TC,
         scratch = _domainwall_scratch_lattice(scratch_array, psi)
         try
             scratch_data = get_matrix(scratch)
-            _parallel_for_mutating!(scratch,
+            _parallel_for_mutating!(scratch, JACC.launch_spec(),
                 prod(C.PN), kernel_domainwall_wilson_adjoint_stage3!,
                 scratch_data, U1, U2, U3, U4,
                 wilson_params.κ_wilson, psi_data, Val(nw), C.indexer)
-            _parallel_for_mutating!(C,
+            _parallel_for_mutating!(C, JACC.launch_spec(),
                 _domainwall_combine_count(C), kernel_domainwall_generalized_adjoint_combine3!,
                 get_matrix(C), scratch_data, psi_data, mass, a, b, c,
                 Val(nw), C.indexer, Val(L5))

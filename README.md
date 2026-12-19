@@ -1,6 +1,6 @@
 # LatticeMatrices.jl
 
-Version 1.3.1 reduces GPU memory use in JACC kernels and preserves [field layouts](LAYOUTS.md) in smearing and automatic differentiation. See [CHANGES.md](CHANGES.md#v131).
+Version 1.3.2 reduces GPU stack traffic in SU(3) Wilson and Wilson–clover kernels and changes how JACC launches domain-wall adjoints. See [CHANGES.md](CHANGES.md#v132).
 
 [![Build Status](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/cometscome/LatticeMatrices.jl/actions/workflows/CI.yml?query=branch%3Amain)
 

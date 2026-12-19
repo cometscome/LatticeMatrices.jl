@@ -4,6 +4,35 @@ This file records the user-visible changes in the stable v1 release line.
 LatticeMatrices follows semantic versioning; releases in the stable v1 series
 preserve the public v1 API.
 
+## v1.3.2
+
+- Reduce stack traffic in double-precision SU(3) Wilson and Wilson–clover
+  kernels. Each hop computes the three color rows directly, avoiding a
+  function call that returned all six complex values together.
+- Use SIMD.jl (compatible with 3.7 and later 3.x releases) to express the
+  multiply-adds for two projected spins as four real lanes. Standard and
+  split-complex fields share the same arithmetic on CPU and GPU. The public
+  API, default layouts and single-precision Wilson path are unchanged.
+- Pass the arguments of the two SU(3) adjoint stages directly to JACC
+  for Möbius and generalized domain-wall operators. This avoids packing the
+  arguments into a function object, which can increase local memory traffic
+  when combining fifth-dimension neighbors. Other operators retain their
+  existing launch behavior.
+
+### Performance notes
+
+In single-GPU FP64 tests on a 32³ × 64 lattice with the standard layout and
+default JACC settings, Wilson D took 2.18 ms on H100, 1.54 ms on GH200 and
+2.97 ms on MI300A, down from 3.96, 2.41 and 4.98 ms in v1.3.1. These times
+include the input halo update. The GPU improvement came primarily from
+removing the call that returned the three color rows together.
+
+Performance depends on layout and processor. On the MI300A GPU with the
+default workgroup size, Wilson D was slower than v1.3.1 with even–odd
+standard, site-first and blocked-32 layouts. In CPU tests on a 16³ × 32
+lattice with 16 MPI ranks, Wilson D ran faster on Xeon Platinum 8468
+and Grace.
+
 ## v1.3.1
 
 - Reduce temporary storage in the JACC Wilson–clover link pullback. Each

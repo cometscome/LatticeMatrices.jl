@@ -2,6 +2,7 @@ module LatticeMatrices
 using Adapt
 using LinearAlgebra
 using JACC
+import SIMD
 #using Enzyme
 
 include("utilities/randomgenerator.jl")

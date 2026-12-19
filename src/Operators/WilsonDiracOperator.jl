@@ -190,13 +190,12 @@ end
     VecElement(real(x)), VecElement(imag(x)), VecElement(real(y)), VecElement(imag(y)),
 )
 
-@inline function _wilson_pair_muladd(u, h, acc)
-    # i*h is a signed shuffle. Allow contraction of the real part, and
-    # fuse the signed imaginary product with the intermediate result.
-    ih = (flipsign(h[2].value, -1.0), h[1].value,
-          flipsign(h[4].value, -1.0), h[3].value)
-    a = ntuple(i -> VecElement(muladd(real(u), h[i].value, acc[i].value)), Val(4))
-    return ntuple(i -> VecElement(fma(imag(u), ih[i], a[i].value)), Val(4))
+# Compute both spins as a single four-lane operation. Keep the vector
+# arithmetic explicit without passing the three row results through a call.
+function _wilson_pair_muladd(u, h, acc)
+    ih = SIMD.Vec(-h[2].value, h[1].value, -h[4].value, h[3].value)
+    a = muladd(real(u), SIMD.Vec(h), SIMD.Vec(acc))
+    return fma(imag(u), ih, a).data
 end
 
 @inline function _wilson_pair_dot(a, b, c, h1, h2, h3)
@@ -219,16 +218,6 @@ end
         j = offset + row
         return U[j], U[j + 3], U[j + 6]
     end
-end
-
-# Keep the three packed results together until reconstruction. This gives
-# the compiler a vector return and shares the projected spins across rows.
-@noinline function _wilson_pair_matvec3(U, offset, adj, h1, h2, h3)
-    return (
-        _wilson_pair_dot(_wilson_link_row3(U, offset, 1, adj)..., h1, h2, h3),
-        _wilson_pair_dot(_wilson_link_row3(U, offset, 2, adj)..., h1, h2, h3),
-        _wilson_pair_dot(_wilson_link_row3(U, offset, 3, adj)..., h1, h2, h3),
-    )
 end
 
 # mu=0 denotes the center. In a nearest-neighbor hop only axis mu can
@@ -308,9 +297,12 @@ end
     h31, h32 = _wilson_half_project3(ψdata, 3, source_indices, pm, mu)
     U, offset = _wilson_link(U, link_indices, mu)
     if eltype(U) === ComplexF64 && h11 isa ComplexF64
-        a, b, c = _wilson_pair_matvec3(U, offset, adj,
-            _wilson_spin_pair(h11, h12), _wilson_spin_pair(h21, h22),
-            _wilson_spin_pair(h31, h32))
+        p1 = _wilson_spin_pair(h11, h12)
+        p2 = _wilson_spin_pair(h21, h22)
+        p3 = _wilson_spin_pair(h31, h32)
+        a = _wilson_pair_dot(_wilson_link_row3(U, offset, 1, adj)..., p1, p2, p3)
+        b = _wilson_pair_dot(_wilson_link_row3(U, offset, 2, adj)..., p1, p2, p3)
+        c = _wilson_pair_dot(_wilson_link_row3(U, offset, 3, adj)..., p1, p2, p3)
         return (_wilson_unpack_pair(a)..., _wilson_unpack_pair(b)..., _wilson_unpack_pair(c)...)
     end
     U11, U12, U13 = _wilson_link_row3(U, offset, 1, adj)

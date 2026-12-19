@@ -11,18 +11,20 @@ concurrency:
   # Cancel intermediate builds: only if it is a pull request build.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+env:
+  # JACC's Julia 1.12 Threads path is currently stable with one thread.
+  JULIA_NUM_THREADS: 1
+permissions:
+  actions: write  # Allow julia-actions/cache to delete old caches.
+  contents: read
 jobs:
+  # Pkg.test and the MPI-free suite each compile and run test/runtests.jl.
+  # Run them on separate runners so neither consumes the other's time budget.
   test:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
-      # JACC's Julia 1.12 Threads path is currently stable with one thread.
-      JULIA_NUM_THREADS: 1
-    permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
-      actions: write
-      contents: read
-    strategy:
+    strategy: &julia_strategy
       fail-fast: false
       matrix:
         version:
@@ -33,6 +35,25 @@ jobs:
           - ubuntu-latest
         arch:
           - x64
+    steps:
+      - uses: actions/checkout@v6
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.version }}
+          arch: ${{ matrix.arch }}
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+      - name: Fast CPU test suite
+        uses: julia-actions/julia-runtest@v1
+        with:
+          # No downstream step consumes the coverage files.
+          coverage: 'false'
+
+  serial:
+    name: Serial and integration tests - Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy: *julia_strategy
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v2
@@ -69,9 +90,6 @@ jobs:
             ENV["LATTICEMATRICES_TEST_MPI"] = "false"
             include(joinpath(pwd(), "test", "runtests.jl"))
           '
-      - uses: julia-actions/julia-buildpkg@v1
-      - name: Fast CPU test suite
-        uses: julia-actions/julia-runtest@v1
       - name: Prepare MPI test environment
         if: matrix.version != 'pre'
         run: |
